@@ -68,6 +68,7 @@ import com.example.notifications.NotificationHelper
 import com.example.ui.components.GroupEditorSheet
 import com.example.ui.components.ObligationEditorSheet
 import com.example.ui.components.PaymentConfirmSheet
+import com.example.ui.components.QuickExpenseSheet
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.GroupDetailScreen
 import com.example.ui.screens.HomeScreen
@@ -179,6 +180,10 @@ private fun IltizamatiApp(
     var showGroupSheet by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<ObligationGroupEntity?>(null) }
 
+    var showQuickExpenseSheet by remember { mutableStateOf(false) }
+    var editingFlexibleExpense by remember { mutableStateOf<PaymentRecordEntity?>(null) }
+    var quickExpenseGroupId by remember { mutableStateOf<Long?>(null) }
+
     var paymentTarget by remember { mutableStateOf<PaymentSheetTarget?>(null) }
 
     val openPayForMonthlyItem: (MonthlyObligationUi) -> Unit = { item ->
@@ -276,16 +281,26 @@ private fun IltizamatiApp(
                                     editingGroup = groupCard.group
                                     showGroupSheet = true
                                 },
-                                onAddItem = {
+                                onAddScheduledItem = {
                                     editingObligation = null
                                     preselectedGroupId = groupCard.group.id
                                     showObligationSheet = true
+                                },
+                                onAddQuickExpense = {
+                                    editingFlexibleExpense = null
+                                    quickExpenseGroupId = groupCard.group.id
+                                    showQuickExpenseSheet = true
                                 },
                                 onPayItem = openPayForMonthlyItem,
                                 onEditItem = { item ->
                                     editingObligation = item.entity
                                     preselectedGroupId = item.entity.groupId
                                     showObligationSheet = true
+                                },
+                                onEditFlexibleExpense = { exp ->
+                                    editingFlexibleExpense = exp
+                                    quickExpenseGroupId = exp.groupId
+                                    showQuickExpenseSheet = true
                                 }
                             )
                         } else {
@@ -301,11 +316,26 @@ private fun IltizamatiApp(
                                     editingGroup = null
                                     showGroupSheet = true
                                 },
+                                onAddQuickExpense = {
+                                    editingFlexibleExpense = null
+                                    quickExpenseGroupId = null
+                                    showQuickExpenseSheet = true
+                                },
+                                onAddScheduledObligation = {
+                                    editingObligation = null
+                                    preselectedGroupId = null
+                                    showObligationSheet = true
+                                },
                                 onPayObligation = openPayForMonthlyItem,
                                 onEditObligation = { item ->
                                     editingObligation = item.entity
                                     preselectedGroupId = item.entity.groupId
                                     showObligationSheet = true
+                                },
+                                onEditFlexibleExpense = { exp ->
+                                    editingFlexibleExpense = exp
+                                    quickExpenseGroupId = exp.groupId
+                                    showQuickExpenseSheet = true
                                 },
                                 onAddTemplates = {
                                     viewModel.addCommonTemplates()
@@ -323,17 +353,24 @@ private fun IltizamatiApp(
                             onSearchChange = { viewModel.setHistorySearch(it) },
                             onCategoryFilterChange = { viewModel.setHistoryCategoryFilter(it) },
                             onPeriodFilterChange = { viewModel.setHistoryPeriodFilter(it) },
+                            onTypeFilterChange = { viewModel.setHistoryTypeFilter(it) },
                             onEditPayment = { record ->
-                                paymentTarget = PaymentSheetTarget(
-                                    title = record.obligationTitle,
-                                    obligationId = record.obligationId,
-                                    categoryKey = record.category,
-                                    expectedAmount = record.expectedAmount,
-                                    periodYear = record.periodYear,
-                                    periodMonth = record.periodMonth,
-                                    dueDateMillis = record.dueDateMillis,
-                                    existingPayment = record
-                                )
+                                if (record.isFlexible) {
+                                    editingFlexibleExpense = record
+                                    quickExpenseGroupId = record.groupId
+                                    showQuickExpenseSheet = true
+                                } else {
+                                    paymentTarget = PaymentSheetTarget(
+                                        title = record.obligationTitle,
+                                        obligationId = record.obligationId,
+                                        categoryKey = record.category,
+                                        expectedAmount = record.expectedAmount,
+                                        periodYear = record.periodYear,
+                                        periodMonth = record.periodMonth,
+                                        dueDateMillis = record.dueDateMillis,
+                                        existingPayment = record
+                                    )
+                                }
                             }
                         )
                     }
@@ -422,6 +459,33 @@ private fun IltizamatiApp(
                     showObligationSheet = false
                     scope.launch {
                         snackbarHostState.showSnackbar("تم حذف البند")
+                    }
+                }
+            } else null
+        )
+    }
+
+    if (showQuickExpenseSheet) {
+        QuickExpenseSheet(
+            groups = state.groups,
+            initialGroupId = quickExpenseGroupId,
+            editingExpense = editingFlexibleExpense,
+            selectedMonth = state.selectedMonth,
+            currency = state.settings.currencySymbol,
+            onDismiss = { showQuickExpenseSheet = false },
+            onSave = { record ->
+                viewModel.recordPayment(record)
+                showQuickExpenseSheet = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("تمت إضافة المصروف إلى إجمالي التزامات الشهر")
+                }
+            },
+            onDelete = if (editingFlexibleExpense != null) {
+                { id ->
+                    viewModel.deletePayment(id)
+                    showQuickExpenseSheet = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("تم حذف المصروف")
                     }
                 }
             } else null

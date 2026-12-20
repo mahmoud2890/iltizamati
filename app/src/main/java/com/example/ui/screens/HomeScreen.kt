@@ -73,14 +73,17 @@ fun HomeScreen(
     onResetMonth: () -> Unit,
     onOpenGroup: (Long) -> Unit,
     onAddGroup: () -> Unit,
+    onAddQuickExpense: () -> Unit,
+    onAddScheduledObligation: () -> Unit,
     onPayObligation: (MonthlyObligationUi) -> Unit,
     onEditObligation: (MonthlyObligationUi) -> Unit,
+    onEditFlexibleExpense: (com.example.data.local.PaymentRecordEntity) -> Unit,
     onAddTemplates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val currency = state.settings.currencySymbol
-    val progress = if (state.totalDueMonth <= 0.0) 0f else {
-        (state.totalPaidMonth / state.totalDueMonth).toFloat().coerceIn(0f, 1f)
+    val progress = if (state.totalCombinedMonth <= 0.0) 0f else {
+        (state.totalSpentOrPaidMonth / state.totalCombinedMonth).toFloat().coerceIn(0f, 1f)
     }
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
@@ -244,19 +247,19 @@ fun HomeScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "المتبقي للسداد هذا الشهر",
+                                text = "إجمالي التزامات ومصاريف الشهر",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.8f)
                             )
                             Text(
-                                text = DateUtils.formatCurrency(state.totalRemainingMonth, currency),
+                                text = DateUtils.formatCurrency(state.totalCombinedMonth, currency),
                                 style = MaterialTheme.typography.displayMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        if (state.settings.monthlyIncome > 0.0 && state.totalDueMonth > 0.0) {
-                            val pct = ((state.totalDueMonth / state.settings.monthlyIncome) * 100).toInt()
+                        if (state.settings.monthlyIncome > 0.0 && state.totalCombinedMonth > 0.0) {
+                            val pct = ((state.totalCombinedMonth / state.settings.monthlyIncome) * 100).toInt()
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = GoldLight.copy(alpha = 0.22f)
@@ -288,27 +291,27 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "تم دفع: ${DateUtils.formatCurrency(state.totalPaidMonth, currency)}",
+                                text = "صُرف / دُفع: ${DateUtils.formatCurrency(state.totalSpentOrPaidMonth, currency)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFA8F0D2)
                             )
                             Text(
-                                text = "الإجمالي: ${DateUtils.formatCurrency(state.totalDueMonth, currency)}",
+                                text = "متبقي بموعد: ${DateUtils.formatCurrency(state.totalRemainingMonth, currency)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.82f)
+                                color = Color.White.copy(alpha = 0.85f)
                             )
                         }
                     }
 
-                    // Quick count pills
+                    // Quick count pills (Overdue/Due Soon apply ONLY to scheduled obligations!)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HeroMiniPill(
-                            label = "مدفوع",
-                            count = state.paidCountMonth,
-                            dotColor = Color(0xFF56E3AA),
+                            label = "مصاريف",
+                            count = state.flexibleCountMonth,
+                            dotColor = Color(0xFF7BC8E2),
                             modifier = Modifier.weight(1f)
                         )
                         HeroMiniPill(
@@ -324,6 +327,47 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+            }
+        }
+
+        // Fast dual actions row: Log Flexible Expense vs Add Scheduled Due Obligation
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onAddQuickExpense,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("home_add_quick_expense")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("مصروف متكرر", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onAddScheduledObligation,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("home_add_scheduled_obligation")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("مستحق بموعد", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
         }
@@ -464,13 +508,13 @@ fun HomeScreen(
             }
         }
 
-        // Urgent / Up Next items preview
+        // Urgent / Up Next items preview (scheduled due obligations ONLY)
         if (state.urgentHighlights.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(4.dp))
                 SectionHeader(
-                    title = "أقرب الالتزامات المستحقة",
-                    subtitle = "سجّل الدفع مباشرة عند السداد لتحديث التحليلات وإيقاف التنبيه"
+                    title = "أقرب المستحقات بموعد سداد",
+                    subtitle = "فواتير وأقساط وجمعيات يُنصح بسدادها في موعدها"
                 )
             }
             items(state.urgentHighlights, key = { "urgent_${it.entity.id}" }) { item ->
@@ -481,6 +525,71 @@ fun HomeScreen(
                     onPayClick = { onPayObligation(item) },
                     onEditClick = { onEditObligation(item) }
                 )
+            }
+        }
+
+        // Recent flexible recurring expenses logged this month
+        if (state.recentFlexibleMonth.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(4.dp))
+                SectionHeader(
+                    title = "مصاريف متكررة هذا الشهر",
+                    subtitle = "مشتريات يومية مضافة لإجمالي الشهر (${DateUtils.formatCurrency(state.totalFlexibleMonth, currency)})"
+                )
+            }
+            items(state.recentFlexibleMonth, key = { "flex_${it.id}" }) { exp ->
+                val group = state.groups.firstOrNull { it.id == exp.groupId }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onEditFlexibleExpense(exp) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val accent = group?.let { Color(it.colorValue) } ?: MaterialTheme.colorScheme.tertiary
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = GroupIconOption.fromKey(group?.iconKey),
+                                contentDescription = exp.obligationTitle,
+                                tint = accent,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = exp.obligationTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${group?.name ?: "مصروف"} • ${DateUtils.formatArabicDateShort(exp.paidDateMillis)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = DateUtils.formatCurrency(exp.amountPaid, currency),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = accent
+                        )
+                    }
+                }
             }
         }
     }
@@ -604,17 +713,28 @@ private fun CategoryKeyTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val flexCount = card.flexibleExpenses.size
+                val subText = when {
+                    card.totalItemsCount == 0 && flexCount == 0 -> "اضغط لإضافة بنود"
+                    card.totalItemsCount > 0 && flexCount > 0 -> "${card.totalItemsCount} مستحق • $flexCount مصروف"
+                    card.totalItemsCount > 0 -> when (card.totalItemsCount) {
+                        1 -> "مستحق واحد"
+                        2 -> "مستحقان"
+                        in 3..10 -> "${card.totalItemsCount} مستحقات"
+                        else -> "${card.totalItemsCount} مستحقاً"
+                    }
+                    else -> when (flexCount) {
+                        1 -> "مصروف متكرر واحد"
+                        2 -> "مصروفان متكرران"
+                        else -> "$flexCount مصاريف متكررة"
+                    }
+                }
                 Text(
-                    text = when (card.totalItemsCount) {
-                        0 -> "اضغط لإضافة بنود"
-                        1 -> "بند واحد"
-                        2 -> "بندان"
-                        in 3..10 -> "${card.totalItemsCount} بنود"
-                        else -> "${card.totalItemsCount} بنداً"
-                    },
+                    text = subText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -625,19 +745,25 @@ private fun CategoryKeyTile(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (card.totalDueMonth > 0.0) {
-                            DateUtils.formatCurrency(card.remainingMonth, currency)
+                        text = if (card.totalCombinedMonth > 0.0) {
+                            DateUtils.formatCurrency(card.totalCombinedMonth, currency)
                         } else {
                             "—"
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (card.remainingMonth > 0.0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (card.totalCombinedMonth > 0.0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                     if (card.totalDueMonth > 0.0) {
                         Text(
                             text = "${(card.progressFraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (card.totalFlexibleMonth > 0.0) {
+                        Text(
+                            text = "مصروفات",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

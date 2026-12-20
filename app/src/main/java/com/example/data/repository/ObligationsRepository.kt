@@ -115,8 +115,10 @@ class ObligationsRepository(
 
     suspend fun recordPayment(record: PaymentRecordEntity) {
         if (record.id == 0L) {
-            val existing = record.obligationId?.let {
-                paymentDao.findPayment(it, record.periodYear, record.periodMonth)
+            val existing = if (!record.isFlexible && record.obligationId != null) {
+                paymentDao.findPayment(record.obligationId, record.periodYear, record.periodMonth)
+            } else {
+                null
             }
             if (existing != null) {
                 paymentDao.update(record.copy(id = existing.id))

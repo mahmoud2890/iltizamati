@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppSettings
 import com.example.data.local.ObligationEntity
 import com.example.data.local.ObligationGroupEntity
+import com.example.data.local.PaymentEntryType
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.model.DueStatus
 import com.example.data.model.ObligationCategory
@@ -36,6 +37,12 @@ enum class HistoryPeriodFilter(val titleAr: String) {
     LAST_6("آخر 6 شهور")
 }
 
+enum class HistoryTypeFilter(val titleAr: String) {
+    ALL("الكل"),
+    SCHEDULED("مستحقات بموعد"),
+    FLEXIBLE("مصاريف متكررة")
+}
+
 data class MonthlyObligationUi(
     val entity: ObligationEntity,
     val group: ObligationGroupEntity?,
@@ -53,16 +60,24 @@ data class GroupCardUi(
     val group: ObligationGroupEntity,
     val totalItemsCount: Int,
     val activeMonthItemsCount: Int,
-    val totalDueMonth: Double,
-    val totalPaidMonth: Double,
-    val remainingMonth: Double,
+    val totalDueMonth: Double,        // Scheduled obligations due this month
+    val totalPaidMonth: Double,       // Scheduled obligations paid this month
+    val remainingMonth: Double,       // Unpaid scheduled obligations ONLY
     val paidCount: Int,
     val overdueCount: Int,
     val dueSoonCount: Int,
-    val items: List<MonthlyObligationUi>
+    val items: List<MonthlyObligationUi>,
+    val flexibleExpenses: List<PaymentRecordEntity>,
+    val totalFlexibleMonth: Double    // Flexible everyday expenses in selected month
 ) {
+    val totalCombinedMonth: Double get() = totalDueMonth + totalFlexibleMonth
+    val totalSpentOrPaidMonth: Double get() = totalPaidMonth + totalFlexibleMonth
     val progressFraction: Float
-        get() = if (totalDueMonth <= 0.0) 0f else (totalPaidMonth / totalDueMonth).toFloat().coerceIn(0f, 1f)
+        get() = when {
+            totalDueMonth > 0.0 -> (totalPaidMonth / totalDueMonth).toFloat().coerceIn(0f, 1f)
+            totalFlexibleMonth > 0.0 -> 1f
+            else -> 0f
+        }
 }
 
 data class MonthlyBarPoint(
@@ -99,8 +114,11 @@ data class InstallmentSummaryItem(
 data class AnalyticsSnapshot(
     val period: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6,
     val totalPaid: Double = 0.0,
+    val scheduledTotal: Double = 0.0,
+    val flexibleTotal: Double = 0.0,
     val monthlyAverage: Double = 0.0,
     val paymentCount: Int = 0,
+    val scheduledPaymentCount: Int = 0,
     val onTimeOrEarlyCount: Int = 0,
     val lateCount: Int = 0,
     val onTimeRatePercent: Int = 0,
@@ -121,20 +139,27 @@ data class AppUiState(
     val selectedGroupId: Long? = null,
     val allObligationsCount: Int = 0,
     val monthlyItems: List<MonthlyObligationUi> = emptyList(),
-    val totalDueMonth: Double = 0.0,
-    val totalPaidMonth: Double = 0.0,
-    val totalRemainingMonth: Double = 0.0,
+    val totalDueMonth: Double = 0.0,         // Scheduled obligations due
+    val totalPaidMonth: Double = 0.0,        // Scheduled obligations paid
+    val totalFlexibleMonth: Double = 0.0,    // Flexible everyday expenses logged this month
+    val totalCombinedMonth: Double = 0.0,    // Scheduled due + flexible expenses (grand monthly tally)
+    val totalSpentOrPaidMonth: Double = 0.0, // Scheduled paid + flexible expenses
+    val totalRemainingMonth: Double = 0.0,   // ONLY unpaid scheduled obligations
     val paidCountMonth: Int = 0,
     val dueSoonCountMonth: Int = 0,
     val overdueCountMonth: Int = 0,
+    val flexibleCountMonth: Int = 0,
     val urgentHighlights: List<MonthlyObligationUi> = emptyList(),
+    val recentFlexibleMonth: List<PaymentRecordEntity> = emptyList(),
     val allPayments: List<PaymentRecordEntity> = emptyList(),
     val filteredPayments: List<PaymentRecordEntity> = emptyList(),
     val historySearchQuery: String = "",
     val historyCategoryFilter: ObligationCategory? = null,
     val historyPeriodFilter: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val historyTypeFilter: HistoryTypeFilter = HistoryTypeFilter.ALL,
     val historyTotalPaid: Double = 0.0,
     val historyOnTimeRate: Int = 0,
+    val historyScheduledCount: Int = 0,
     val analytics: AnalyticsSnapshot = AnalyticsSnapshot(),
     val settings: AppSettings = AppSettings(),
     val upcomingAlerts: List<ScheduledAlertPreview> = emptyList()
@@ -149,6 +174,7 @@ private data class FilterState(
     val historySearch: String = "",
     val historyCategory: ObligationCategory? = null,
     val historyPeriod: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val historyType: HistoryTypeFilter = HistoryTypeFilter.ALL,
     val analyticsPeriod: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6
 )
 
@@ -211,6 +237,10 @@ class MainViewModel(
 
     fun setHistoryPeriodFilter(period: HistoryPeriodFilter) {
         filters.value = filters.value.copy(historyPeriod = period)
+    }
+
+    fun setHistoryTypeFilter(type: HistoryTypeFilter) {
+        filters.value = filters.value.copy(historyType = type)
     }
 
     fun setAnalyticsPeriod(period: AnalyticsPeriod) {
@@ -316,9 +346,22 @@ class MainViewModel(
         val currentYm = DateUtils.currentYearMonth()
         val groupMap = groups.associateBy { it.id }
 
-        val paymentsForSelectedMonth = payments
-            .filter { it.periodYear == selectedYm.year && it.periodMonth == selectedYm.month && it.obligationId != null }
+        val scheduledPaymentsForSelectedMonth = payments
+            .filter {
+                !it.isFlexible &&
+                    it.periodYear == selectedYm.year &&
+                    it.periodMonth == selectedYm.month &&
+                    it.obligationId != null
+            }
             .associateBy { it.obligationId!! }
+
+        val flexiblePaymentsForSelectedMonth = payments
+            .filter {
+                it.isFlexible &&
+                    it.periodYear == selectedYm.year &&
+                    it.periodMonth == selectedYm.month
+            }
+            .sortedByDescending { it.paidDateMillis }
 
         val monthlyItems = obligations.mapNotNull { obligation ->
             val startYm = YearMonthKey(obligation.startYear, obligation.startMonth)
@@ -334,7 +377,7 @@ class MainViewModel(
                 obligation.dueDayOfMonth
             )
             val daysUntil = DateUtils.daysDiff(todayNoon, dueMillis)
-            val payment = paymentsForSelectedMonth[obligation.id]
+            val payment = scheduledPaymentsForSelectedMonth[obligation.id]
             val maxLead = obligation.customLeadDays ?: settings.reminderLeadDays.maxOrNull() ?: 3
 
             val status = when {
@@ -373,12 +416,15 @@ class MainViewModel(
 
         val monthlyByGroup = monthlyItems.groupBy { it.entity.groupId }
         val totalByGroup = obligations.groupBy { it.groupId }
+        val flexibleByGroup = flexiblePaymentsForSelectedMonth.groupBy { it.groupId ?: groups.firstOrNull()?.id }
 
         val groupCards = groups.map { group ->
             val items = monthlyByGroup[group.id].orEmpty()
+            val flexItems = flexibleByGroup[group.id].orEmpty()
             val totalDue = items.sumOf { it.entity.amount }
             val totalPaid = items.sumOf { it.payment?.amountPaid ?: 0.0 }
             val remaining = items.filter { it.payment == null }.sumOf { it.entity.amount }
+            val totalFlex = flexItems.sumOf { it.amountPaid }
             GroupCardUi(
                 group = group,
                 totalItemsCount = totalByGroup[group.id].orEmpty().size,
@@ -389,12 +435,15 @@ class MainViewModel(
                 paidCount = items.count { it.status == DueStatus.PAID },
                 overdueCount = items.count { it.status == DueStatus.OVERDUE },
                 dueSoonCount = items.count { it.status == DueStatus.DUE_SOON },
-                items = items
+                items = items,
+                flexibleExpenses = flexItems,
+                totalFlexibleMonth = totalFlex
             )
         }
 
         val totalDueMonth = monthlyItems.sumOf { it.entity.amount }
         val totalPaidMonth = monthlyItems.sumOf { it.payment?.amountPaid ?: 0.0 }
+        val totalFlexibleMonth = flexiblePaymentsForSelectedMonth.sumOf { it.amountPaid }
         val totalRemainingMonth = monthlyItems
             .filter { it.payment == null }
             .sumOf { it.entity.amount }
@@ -407,6 +456,11 @@ class MainViewModel(
 
         val query = filter.historySearch.trim().lowercase()
         val filteredPayments = payments.filter { record ->
+            val typeOk = when (filter.historyType) {
+                HistoryTypeFilter.ALL -> true
+                HistoryTypeFilter.SCHEDULED -> !record.isFlexible
+                HistoryTypeFilter.FLEXIBLE -> record.isFlexible
+            }
             val catOk = filter.historyCategory == null ||
                 ObligationCategory.fromKey(record.category) == filter.historyCategory
             val periodOk = when (filter.historyPeriod) {
@@ -421,14 +475,15 @@ class MainViewModel(
             val searchOk = query.isEmpty() ||
                 record.obligationTitle.lowercase().contains(query) ||
                 record.notes.lowercase().contains(query)
-            catOk && periodOk && searchOk
+            typeOk && catOk && periodOk && searchOk
         }
         val historyTotalPaid = filteredPayments.sumOf { it.amountPaid }
-        val historyOnTimeCount = filteredPayments.count {
+        val scheduledFiltered = filteredPayments.filter { !it.isFlexible }
+        val historyOnTimeCount = scheduledFiltered.count {
             DateUtils.daysDiff(it.dueDateMillis, it.paidDateMillis) <= 0
         }
-        val historyOnTimeRate = if (filteredPayments.isEmpty()) 0 else {
-            ((historyOnTimeCount * 100.0) / filteredPayments.size).toInt()
+        val historyOnTimeRate = if (scheduledFiltered.isEmpty()) 0 else {
+            ((historyOnTimeCount * 100.0) / scheduledFiltered.size).toInt()
         }
 
         val analytics = buildAnalytics(obligations, payments, filter.analyticsPeriod, currentYm)
@@ -439,22 +494,29 @@ class MainViewModel(
             groups = groups,
             groupCards = groupCards,
             selectedGroupId = filter.selectedGroupId,
-            allObligationsCount = obligations.size,
+            allObligationsCount = obligations.size + payments.count { it.isFlexible },
             monthlyItems = monthlyItems,
             totalDueMonth = totalDueMonth,
             totalPaidMonth = totalPaidMonth,
+            totalFlexibleMonth = totalFlexibleMonth,
+            totalCombinedMonth = totalDueMonth + totalFlexibleMonth,
+            totalSpentOrPaidMonth = totalPaidMonth + totalFlexibleMonth,
             totalRemainingMonth = totalRemainingMonth,
             paidCountMonth = paidCountMonth,
             dueSoonCountMonth = dueSoonCountMonth,
             overdueCountMonth = overdueCountMonth,
+            flexibleCountMonth = flexiblePaymentsForSelectedMonth.size,
             urgentHighlights = urgentHighlights,
+            recentFlexibleMonth = flexiblePaymentsForSelectedMonth.take(4),
             allPayments = payments,
             filteredPayments = filteredPayments,
             historySearchQuery = filter.historySearch,
             historyCategoryFilter = filter.historyCategory,
             historyPeriodFilter = filter.historyPeriod,
+            historyTypeFilter = filter.historyType,
             historyTotalPaid = historyTotalPaid,
             historyOnTimeRate = historyOnTimeRate,
+            historyScheduledCount = scheduledFiltered.size,
             analytics = analytics,
             settings = settings,
             upcomingAlerts = upcomingAlerts
@@ -478,12 +540,18 @@ class MainViewModel(
         }
 
         val totalPaid = scopedPayments.sumOf { it.amountPaid }
+        val scheduledPayments = scopedPayments.filter { !it.isFlexible }
+        val flexiblePayments = scopedPayments.filter { it.isFlexible }
+        val scheduledTotal = scheduledPayments.sumOf { it.amountPaid }
+        val flexibleTotal = flexiblePayments.sumOf { it.amountPaid }
+
         val distinctMonths = scopedPayments
             .map { YearMonthKey(it.periodYear, it.periodMonth) }
             .distinct()
         val monthlyAverage = if (distinctMonths.isEmpty()) 0.0 else totalPaid / distinctMonths.size
 
-        val diffs = scopedPayments.map { DateUtils.daysDiff(it.dueDateMillis, it.paidDateMillis) }
+        // Punctuality is computed STRICTLY on scheduled due obligations (not everyday purchases)
+        val diffs = scheduledPayments.map { DateUtils.daysDiff(it.dueDateMillis, it.paidDateMillis) }
         val onTimeOrEarly = diffs.count { it <= 0 }
         val late = diffs.count { it > 0 }
         val onTimeRate = if (diffs.isEmpty()) 0 else ((onTimeOrEarly * 100.0) / diffs.size).toInt()
@@ -545,7 +613,9 @@ class MainViewModel(
             )
         }
 
-        val paymentsByOblId = allPayments.filter { it.obligationId != null }.groupBy { it.obligationId!! }
+        val paymentsByOblId = allPayments
+            .filter { !it.isFlexible && it.obligationId != null }
+            .groupBy { it.obligationId!! }
         val installments = obligations
             .filter { it.category == ObligationCategory.INSTALLMENT.name && it.totalMonths != null }
             .map { entity ->
@@ -583,8 +653,11 @@ class MainViewModel(
         return AnalyticsSnapshot(
             period = period,
             totalPaid = totalPaid,
+            scheduledTotal = scheduledTotal,
+            flexibleTotal = flexibleTotal,
             monthlyAverage = monthlyAverage,
             paymentCount = scopedPayments.size,
+            scheduledPaymentCount = scheduledPayments.size,
             onTimeOrEarlyCount = onTimeOrEarly,
             lateCount = late,
             onTimeRatePercent = onTimeRate,

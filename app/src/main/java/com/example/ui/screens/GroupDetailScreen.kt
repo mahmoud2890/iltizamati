@@ -1,9 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,16 +22,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,9 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.PaymentRecordEntity
 import com.example.data.model.GroupIconOption
+import com.example.data.model.PaymentMethod
 import com.example.ui.components.ObligationItemCard
+import com.example.ui.components.SectionHeader
 import com.example.ui.viewmodel.GroupCardUi
 import com.example.ui.viewmodel.MonthlyObligationUi
 import com.example.util.DateUtils
@@ -56,19 +60,16 @@ fun GroupDetailScreen(
     currency: String,
     onBack: () -> Unit,
     onEditGroup: () -> Unit,
-    onAddItem: () -> Unit,
+    onAddScheduledItem: () -> Unit,
+    onAddQuickExpense: () -> Unit,
     onPayItem: (MonthlyObligationUi) -> Unit,
     onEditItem: (MonthlyObligationUi) -> Unit,
+    onEditFlexibleExpense: (PaymentRecordEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     val accent = Color(card.group.colorValue)
-    val animatedProgress by animateFloatAsState(
-        targetValue = card.progressFraction,
-        animationSpec = tween(durationMillis = 450),
-        label = "group_detail_prog"
-    )
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -137,93 +138,156 @@ fun GroupDetailScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = GroupIconOption.fromKey(card.group.iconKey),
-                                    contentDescription = card.group.name,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            Column {
+                            Icon(
+                                imageVector = GroupIconOption.fromKey(card.group.iconKey),
+                                contentDescription = card.group.name,
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "إجمالي ${selectedMonth.labelArabic()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            Text(
+                                text = DateUtils.formatCurrency(card.totalCombinedMonth, currency),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = "إجمالي ${selectedMonth.labelArabic()}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    text = "مستحقات بموعد",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.82f)
                                 )
                                 Text(
                                     text = DateUtils.formatCurrency(card.totalDueMonth, currency),
-                                    style = MaterialTheme.typography.headlineMedium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                             }
                         }
-
-                        Button(
-                            onClick = onAddItem,
+                        Surface(
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = accent
-                            ),
-                            modifier = Modifier
-                                .height(42.dp)
-                                .testTag("add_item_in_group_button")
+                            color = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("إضافة بند", style = MaterialTheme.typography.labelLarge)
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "مصاريف متكررة",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.82f)
+                                )
+                                Text(
+                                    text = DateUtils.formatCurrency(card.totalFlexibleMonth, currency),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(
-                            progress = { animatedProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = Color.White,
-                            trackColor = Color.White.copy(alpha = 0.28f)
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "مدفوع: ${DateUtils.formatCurrency(card.totalPaidMonth, currency)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.92f)
+                    if (card.totalDueMonth > 0.0) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            LinearProgressIndicator(
+                                progress = { card.progressFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(50)),
+                                color = Color.White,
+                                trackColor = Color.White.copy(alpha = 0.28f)
                             )
-                            Text(
-                                text = "متبقي: ${DateUtils.formatCurrency(card.remainingMonth, currency)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.92f)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "مدفوع من المستحقات: ${DateUtils.formatCurrency(card.totalPaidMonth, currency)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.92f)
+                                )
+                                Text(
+                                    text = "متبقي: ${DateUtils.formatCurrency(card.remainingMonth, currency)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.92f)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        if (card.items.isEmpty()) {
+        // Dual add actions inside key
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onAddQuickExpense,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("add_quick_expense_in_group")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("مصروف متكرر", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onAddScheduledItem,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("add_item_in_group_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("مستحق بموعد", maxLines = 1)
+                }
+            }
+        }
+
+        if (card.items.isEmpty() && card.flexibleExpenses.isEmpty()) {
             item {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -259,39 +323,25 @@ fun GroupDetailScreen(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "أضف أول بند هنا وحدد المبلغ وموعد الاستحقاق الشهري ليتم تذكيرك قبل الدفع تلقائياً.",
+                            text = "سجّل «مصروفاً متكرراً» مثل الأكل والمشروبات ليُضاف لإجمالي الشهر بدون تنبيه تأخير، أو أضف «مستحقاً بموعد» للفواتير والأقساط.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Button(
-                            onClick = onAddItem,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = accent),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("إضافة أول بند")
-                        }
                     }
                 }
             }
-        } else {
+        }
+
+        // Scheduled Due Obligations Section
+        if (card.items.isNotEmpty()) {
             item {
-                Text(
-                    text = "البنود (${card.items.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(top = 4.dp)
+                SectionHeader(
+                    title = "المستحقات بموعد سداد (${card.items.size})",
+                    subtitle = "لها مواعيد استحقاق وتنبيهات تلقائية قبل الدفع"
                 )
             }
-            items(card.items, key = { it.entity.id }) { item ->
+            items(card.items, key = { "sched_${it.entity.id}" }) { item ->
                 ObligationItemCard(
                     item = item,
                     currency = currency,
@@ -299,6 +349,91 @@ fun GroupDetailScreen(
                     onPayClick = { onPayItem(item) },
                     onEditClick = { onEditItem(item) }
                 )
+            }
+        }
+
+        // Flexible Recurring Expenses Section
+        if (card.flexibleExpenses.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "المصاريف المتكررة هذا الشهر (${card.flexibleExpenses.size})",
+                    subtitle = "إجمالي المصروفات: ${DateUtils.formatCurrency(card.totalFlexibleMonth, currency)}"
+                )
+            }
+            items(card.flexibleExpenses, key = { "flex_${it.id}" }) { exp ->
+                val method = PaymentMethod.fromKey(exp.paymentMethod)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onEditFlexibleExpense(exp) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ShoppingBag,
+                                contentDescription = exp.obligationTitle,
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = exp.obligationTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${DateUtils.formatArabicDateShort(exp.paidDateMillis)} • ${method.titleAr}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (exp.notes.isNotBlank()) {
+                                Text(
+                                    text = exp.notes,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = DateUtils.formatCurrency(exp.amountPaid, currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = accent
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = "متكرر",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

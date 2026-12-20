@@ -43,6 +43,7 @@ import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.StatusPaid
 import com.example.ui.viewmodel.AppUiState
 import com.example.ui.viewmodel.HistoryPeriodFilter
+import com.example.ui.viewmodel.HistoryTypeFilter
 import com.example.util.DateUtils
 
 @Composable
@@ -51,6 +52,7 @@ fun PaymentHistoryScreen(
     onSearchChange: (String) -> Unit,
     onCategoryFilterChange: (ObligationCategory?) -> Unit,
     onPeriodFilterChange: (HistoryPeriodFilter) -> Unit,
+    onTypeFilterChange: (HistoryTypeFilter) -> Unit,
     onEditPayment: (PaymentRecordEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -91,9 +93,9 @@ fun PaymentHistoryScreen(
                 )
                 InfoStatTile(
                     title = "الالتزام بالموعد",
-                    value = if (state.filteredPayments.isEmpty()) "—" else "${state.historyOnTimeRate}%",
+                    value = if (state.historyScheduledCount == 0) "—" else "${state.historyOnTimeRate}%",
                     accent = StatusPaid,
-                    subtitle = "دفع في الوقت أو مبكر",
+                    subtitle = "للمستحقات بموعد فقط",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -115,6 +117,19 @@ fun PaymentHistoryScreen(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        // Entry Type filter chips (Scheduled vs Flexible)
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(HistoryTypeFilter.entries) { typeFilter ->
+                    FilterChip(
+                        selected = state.historyTypeFilter == typeFilter,
+                        onClick = { onTypeFilterChange(typeFilter) },
+                        label = { Text(typeFilter.titleAr) }
+                    )
+                }
+            }
         }
 
         // Period chips
@@ -250,32 +265,33 @@ private fun PaymentRecordCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    PunctualityPill(diffDays = punctDiff, label = punctLabel)
+                    if (record.isFlexible) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = "مصروف متكرر",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    } else {
+                        PunctualityPill(diffDays = punctDiff, label = punctLabel)
+                    }
                 }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
+            if (record.isFlexible) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = "تاريخ الاستحقاق",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = DateUtils.formatArabicDate(record.dueDateMillis),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "تاريخ الدفع الفعلي",
+                        text = "تاريخ المصروف",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -285,6 +301,38 @@ private fun PaymentRecordCard(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "تاريخ الاستحقاق",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = DateUtils.formatArabicDate(record.dueDateMillis),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "تاريخ الدفع الفعلي",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = DateUtils.formatArabicDate(record.paidDateMillis),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 

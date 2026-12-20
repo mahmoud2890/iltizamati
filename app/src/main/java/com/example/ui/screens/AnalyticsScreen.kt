@@ -151,9 +151,9 @@ fun AnalyticsScreen(
                     ) {
                         InfoStatTile(
                             title = "الالتزام بالموعد",
-                            value = if (analytics.paymentCount == 0) "—" else "${analytics.onTimeRatePercent}%",
+                            value = if (analytics.scheduledPaymentCount == 0) "—" else "${analytics.onTimeRatePercent}%",
                             accent = StatusPaid,
-                            subtitle = "${analytics.onTimeOrEarlyCount} في الموعد أو مبكر",
+                            subtitle = "للمستحقات بموعد فقط",
                             modifier = Modifier.weight(1f)
                         )
                         InfoStatTile(
@@ -165,6 +165,65 @@ fun AnalyticsScreen(
                             },
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                }
+            }
+
+            // Scheduled Due Obligations vs Flexible Expenses Split Card
+            if (analytics.paymentCount > 0) {
+                item {
+                    val schedFrac = if (analytics.totalPaid <= 0.0) 0f else {
+                        (analytics.scheduledTotal / analytics.totalPaid).toFloat().coerceIn(0f, 1f)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SectionHeader(
+                                title = "مستحقات بموعد مقابل مصاريف متكررة",
+                                subtitle = "فصل الفواتير والأقساط عن المصاريف اليومية كالأكل والشرب"
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f))
+                            ) {
+                                if (schedFrac > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(schedFrac)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(EmeraldPrimary)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "بموعد: ${DateUtils.formatCurrency(analytics.scheduledTotal, currency)} (${(schedFrac * 100).toInt()}%)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EmeraldPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "متكررة: ${DateUtils.formatCurrency(analytics.flexibleTotal, currency)} (${100 - (schedFrac * 100).toInt()}%)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -219,11 +278,10 @@ fun AnalyticsScreen(
                     }
                 }
 
-                // Punctuality Comparison Card
+                // Punctuality Comparison Card (scheduled due obligations ONLY)
+                if (analytics.scheduledPaymentCount > 0) {
                 item {
-                    val onTimeFrac = if (analytics.paymentCount == 0) 0f else {
-                        analytics.onTimeOrEarlyCount.toFloat() / analytics.paymentCount.toFloat()
-                    }
+                    val onTimeFrac = analytics.onTimeOrEarlyCount.toFloat() / analytics.scheduledPaymentCount.toFloat()
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -236,7 +294,7 @@ fun AnalyticsScreen(
                         ) {
                             SectionHeader(
                                 title = "الانضباط في مواعيد السداد",
-                                subtitle = "مقارنة تاريخ الدفع الفعلي بتاريخ الاستحقاق"
+                                subtitle = "مقارنة الفواتير والأقساط والجمعيات بتاريخ استحقاقها فقط"
                             )
                             Row(
                                 modifier = Modifier
@@ -274,6 +332,7 @@ fun AnalyticsScreen(
                             }
                         }
                     }
+                }
                 }
 
                 // Top Obligations Ranking Card
