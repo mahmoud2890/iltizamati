@@ -1,0 +1,6 @@
+{
+  "name": "التزاماتي",
+  "description": "تطبيق لمتابعة الالتزامات الشهرية من مصاريف وفواتير وأقساط وجمعيات مع تنبيهات قبل مواعيد الاستحقاق.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

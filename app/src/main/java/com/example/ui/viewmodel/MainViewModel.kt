@@ -1,0 +1,601 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.AppSettings
+import com.example.data.local.ObligationEntity
+import com.example.data.local.ObligationGroupEntity
+import com.example.data.local.PaymentRecordEntity
+import com.example.data.model.DueStatus
+import com.example.data.model.ObligationCategory
+import com.example.data.repository.ObligationsRepository
+import com.example.notifications.ReminderScheduler
+import com.example.notifications.ScheduledAlertPreview
+import com.example.util.DateUtils
+import com.example.util.YearMonthKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.math.max
+
+enum class AnalyticsPeriod(val titleAr: String, val monthsCount: Int?) {
+    MONTHS_6("6 شهور", 6),
+    MONTHS_12("سنة", 12),
+    ALL("الكل", null)
+}
+
+enum class HistoryPeriodFilter(val titleAr: String) {
+    ALL("الكل"),
+    THIS_MONTH("هذا الشهر"),
+    LAST_3("آخر 3 شهور"),
+    LAST_6("آخر 6 شهور")
+}
+
+data class MonthlyObligationUi(
+    val entity: ObligationEntity,
+    val group: ObligationGroupEntity?,
+    val category: ObligationCategory,
+    val dueDateMillis: Long,
+    val daysUntilDue: Int,
+    val payment: PaymentRecordEntity?,
+    val status: DueStatus,
+    val planMonthNumber: Int?,
+    val isPayoutMonth: Boolean,
+    val effectiveLeadDays: Int
+)
+
+data class GroupCardUi(
+    val group: ObligationGroupEntity,
+    val totalItemsCount: Int,
+    val activeMonthItemsCount: Int,
+    val totalDueMonth: Double,
+    val totalPaidMonth: Double,
+    val remainingMonth: Double,
+    val paidCount: Int,
+    val overdueCount: Int,
+    val dueSoonCount: Int,
+    val items: List<MonthlyObligationUi>
+) {
+    val progressFraction: Float
+        get() = if (totalDueMonth <= 0.0) 0f else (totalPaidMonth / totalDueMonth).toFloat().coerceIn(0f, 1f)
+}
+
+data class MonthlyBarPoint(
+    val yearMonth: YearMonthKey,
+    val label: String,
+    val totalPaid: Double,
+    val paymentCount: Int
+)
+
+data class CategorySlice(
+    val category: ObligationCategory,
+    val amount: Double,
+    val percentage: Float,
+    val count: Int
+)
+
+data class TopObligationStat(
+    val title: String,
+    val category: ObligationCategory,
+    val totalPaid: Double,
+    val paymentsCount: Int,
+    val fractionOfMax: Float
+)
+
+data class InstallmentSummaryItem(
+    val entity: ObligationEntity,
+    val paidMonths: Int,
+    val totalMonths: Int,
+    val remainingMonths: Int,
+    val remainingAmount: Double,
+    val payoutYearMonth: YearMonthKey?
+)
+
+data class AnalyticsSnapshot(
+    val period: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6,
+    val totalPaid: Double = 0.0,
+    val monthlyAverage: Double = 0.0,
+    val paymentCount: Int = 0,
+    val onTimeOrEarlyCount: Int = 0,
+    val lateCount: Int = 0,
+    val onTimeRatePercent: Int = 0,
+    val avgDelayDays: Double = 0.0,
+    val topCategory: ObligationCategory? = null,
+    val monthlySeries: List<MonthlyBarPoint> = emptyList(),
+    val categorySlices: List<CategorySlice> = emptyList(),
+    val topObligations: List<TopObligationStat> = emptyList(),
+    val installments: List<InstallmentSummaryItem> = emptyList(),
+    val savingsCircles: List<InstallmentSummaryItem> = emptyList(),
+    val totalRemainingInstallments: Double = 0.0
+)
+
+data class AppUiState(
+    val selectedMonth: YearMonthKey = DateUtils.currentYearMonth(),
+    val groups: List<ObligationGroupEntity> = emptyList(),
+    val groupCards: List<GroupCardUi> = emptyList(),
+    val selectedGroupId: Long? = null,
+    val allObligationsCount: Int = 0,
+    val monthlyItems: List<MonthlyObligationUi> = emptyList(),
+    val totalDueMonth: Double = 0.0,
+    val totalPaidMonth: Double = 0.0,
+    val totalRemainingMonth: Double = 0.0,
+    val paidCountMonth: Int = 0,
+    val dueSoonCountMonth: Int = 0,
+    val overdueCountMonth: Int = 0,
+    val urgentHighlights: List<MonthlyObligationUi> = emptyList(),
+    val allPayments: List<PaymentRecordEntity> = emptyList(),
+    val filteredPayments: List<PaymentRecordEntity> = emptyList(),
+    val historySearchQuery: String = "",
+    val historyCategoryFilter: ObligationCategory? = null,
+    val historyPeriodFilter: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val historyTotalPaid: Double = 0.0,
+    val historyOnTimeRate: Int = 0,
+    val analytics: AnalyticsSnapshot = AnalyticsSnapshot(),
+    val settings: AppSettings = AppSettings(),
+    val upcomingAlerts: List<ScheduledAlertPreview> = emptyList()
+) {
+    val selectedGroupCard: GroupCardUi?
+        get() = selectedGroupId?.let { id -> groupCards.firstOrNull { it.group.id == id } }
+}
+
+private data class FilterState(
+    val selectedMonth: YearMonthKey = DateUtils.currentYearMonth(),
+    val selectedGroupId: Long? = null,
+    val historySearch: String = "",
+    val historyCategory: ObligationCategory? = null,
+    val historyPeriod: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val analyticsPeriod: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6
+)
+
+class MainViewModel(
+    private val repository: ObligationsRepository
+) : ViewModel() {
+
+    private val filters = MutableStateFlow(FilterState())
+
+    val uiState: StateFlow<AppUiState> = combine(
+        repository.groupsFlow,
+        repository.obligationsFlow,
+        repository.paymentsFlow,
+        repository.settingsFlow,
+        filters
+    ) { groups, obligations, payments, settings, filter ->
+        buildState(groups, obligations, payments, settings, filter)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = AppUiState()
+        )
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.ensureDefaultGroups()
+            repository.syncAlarms()
+        }
+    }
+
+    fun selectPreviousMonth() {
+        filters.value = filters.value.copy(selectedMonth = filters.value.selectedMonth.plusMonths(-1))
+    }
+
+    fun selectNextMonth() {
+        filters.value = filters.value.copy(selectedMonth = filters.value.selectedMonth.plusMonths(1))
+    }
+
+    fun selectCurrentMonth() {
+        filters.value = filters.value.copy(selectedMonth = DateUtils.currentYearMonth())
+    }
+
+    fun openGroup(groupId: Long) {
+        filters.value = filters.value.copy(selectedGroupId = groupId)
+    }
+
+    fun closeGroup() {
+        filters.value = filters.value.copy(selectedGroupId = null)
+    }
+
+    fun setHistorySearch(query: String) {
+        filters.value = filters.value.copy(historySearch = query)
+    }
+
+    fun setHistoryCategoryFilter(category: ObligationCategory?) {
+        filters.value = filters.value.copy(historyCategory = category)
+    }
+
+    fun setHistoryPeriodFilter(period: HistoryPeriodFilter) {
+        filters.value = filters.value.copy(historyPeriod = period)
+    }
+
+    fun setAnalyticsPeriod(period: AnalyticsPeriod) {
+        filters.value = filters.value.copy(analyticsPeriod = period)
+    }
+
+    fun saveGroup(group: ObligationGroupEntity) {
+        viewModelScope.launch {
+            repository.saveGroup(group)
+        }
+    }
+
+    fun deleteGroup(groupId: Long) {
+        viewModelScope.launch {
+            if (filters.value.selectedGroupId == groupId) {
+                filters.value = filters.value.copy(selectedGroupId = null)
+            }
+            repository.deleteGroup(groupId)
+        }
+    }
+
+    fun saveObligation(entity: ObligationEntity) {
+        viewModelScope.launch {
+            repository.saveObligation(entity)
+        }
+    }
+
+    fun deleteObligation(id: Long) {
+        viewModelScope.launch {
+            repository.deleteObligation(id)
+        }
+    }
+
+    fun recordPayment(record: PaymentRecordEntity) {
+        viewModelScope.launch {
+            repository.recordPayment(record)
+        }
+    }
+
+    fun deletePayment(id: Long) {
+        viewModelScope.launch {
+            repository.deletePayment(id)
+        }
+    }
+
+    fun unmarkPayment(obligationId: Long, periodYear: Int, periodMonth: Int) {
+        viewModelScope.launch {
+            repository.unmarkPaymentForPeriod(obligationId, periodYear, periodMonth)
+        }
+    }
+
+    fun addCommonTemplates() {
+        viewModelScope.launch {
+            repository.addCommonTemplates()
+        }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun toggleLeadDay(day: Int) {
+        viewModelScope.launch {
+            repository.toggleLeadDay(day)
+        }
+    }
+
+    fun setReminderTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            repository.setReminderTime(hour, minute)
+        }
+    }
+
+    fun setCurrencySymbol(symbol: String) {
+        viewModelScope.launch {
+            repository.setCurrencySymbol(symbol)
+        }
+    }
+
+    fun setMonthlyIncome(income: Double) {
+        viewModelScope.launch {
+            repository.setMonthlyIncome(income)
+        }
+    }
+
+    fun setDarkModePref(pref: String) {
+        viewModelScope.launch {
+            repository.setDarkModePref(pref)
+        }
+    }
+
+    private fun buildState(
+        groups: List<ObligationGroupEntity>,
+        obligations: List<ObligationEntity>,
+        payments: List<PaymentRecordEntity>,
+        settings: AppSettings,
+        filter: FilterState
+    ): AppUiState {
+        val todayNoon = DateUtils.todayNoonMillis()
+        val selectedYm = filter.selectedMonth
+        val currentYm = DateUtils.currentYearMonth()
+        val groupMap = groups.associateBy { it.id }
+
+        val paymentsForSelectedMonth = payments
+            .filter { it.periodYear == selectedYm.year && it.periodMonth == selectedYm.month && it.obligationId != null }
+            .associateBy { it.obligationId!! }
+
+        val monthlyItems = obligations.mapNotNull { obligation ->
+            val startYm = YearMonthKey(obligation.startYear, obligation.startMonth)
+            if (!ReminderScheduler.isObligationActiveInPeriod(obligation, startYm, selectedYm)) {
+                return@mapNotNull null
+            }
+            val planMonthNumber = obligation.totalMonths?.let {
+                startYm.monthsBetween(selectedYm) + 1
+            }
+            val dueMillis = DateUtils.dateToNoonMillis(
+                selectedYm.year,
+                selectedYm.month,
+                obligation.dueDayOfMonth
+            )
+            val daysUntil = DateUtils.daysDiff(todayNoon, dueMillis)
+            val payment = paymentsForSelectedMonth[obligation.id]
+            val maxLead = obligation.customLeadDays ?: settings.reminderLeadDays.maxOrNull() ?: 3
+
+            val status = when {
+                payment != null -> DueStatus.PAID
+                daysUntil < 0 -> DueStatus.OVERDUE
+                daysUntil <= max(maxLead, 3) -> DueStatus.DUE_SOON
+                else -> DueStatus.UPCOMING
+            }
+
+            val isPayout = obligation.category == ObligationCategory.SAVINGS_CIRCLE.name &&
+                obligation.payoutMonthIndex != null &&
+                planMonthNumber == obligation.payoutMonthIndex
+
+            MonthlyObligationUi(
+                entity = obligation,
+                group = groupMap[obligation.groupId],
+                category = ObligationCategory.fromKey(obligation.category),
+                dueDateMillis = dueMillis,
+                daysUntilDue = daysUntil,
+                payment = payment,
+                status = status,
+                planMonthNumber = planMonthNumber,
+                isPayoutMonth = isPayout,
+                effectiveLeadDays = maxLead
+            )
+        }.sortedWith(
+            compareBy<MonthlyObligationUi> {
+                when (it.status) {
+                    DueStatus.OVERDUE -> 0
+                    DueStatus.DUE_SOON -> 1
+                    DueStatus.UPCOMING -> 2
+                    DueStatus.PAID -> 3
+                }
+            }.thenBy { it.dueDateMillis }
+        )
+
+        val monthlyByGroup = monthlyItems.groupBy { it.entity.groupId }
+        val totalByGroup = obligations.groupBy { it.groupId }
+
+        val groupCards = groups.map { group ->
+            val items = monthlyByGroup[group.id].orEmpty()
+            val totalDue = items.sumOf { it.entity.amount }
+            val totalPaid = items.sumOf { it.payment?.amountPaid ?: 0.0 }
+            val remaining = items.filter { it.payment == null }.sumOf { it.entity.amount }
+            GroupCardUi(
+                group = group,
+                totalItemsCount = totalByGroup[group.id].orEmpty().size,
+                activeMonthItemsCount = items.size,
+                totalDueMonth = totalDue,
+                totalPaidMonth = totalPaid,
+                remainingMonth = remaining,
+                paidCount = items.count { it.status == DueStatus.PAID },
+                overdueCount = items.count { it.status == DueStatus.OVERDUE },
+                dueSoonCount = items.count { it.status == DueStatus.DUE_SOON },
+                items = items
+            )
+        }
+
+        val totalDueMonth = monthlyItems.sumOf { it.entity.amount }
+        val totalPaidMonth = monthlyItems.sumOf { it.payment?.amountPaid ?: 0.0 }
+        val totalRemainingMonth = monthlyItems
+            .filter { it.payment == null }
+            .sumOf { it.entity.amount }
+        val paidCountMonth = monthlyItems.count { it.status == DueStatus.PAID }
+        val dueSoonCountMonth = monthlyItems.count { it.status == DueStatus.DUE_SOON }
+        val overdueCountMonth = monthlyItems.count { it.status == DueStatus.OVERDUE }
+        val urgentHighlights = monthlyItems
+            .filter { it.status != DueStatus.PAID }
+            .take(4)
+
+        val query = filter.historySearch.trim().lowercase()
+        val filteredPayments = payments.filter { record ->
+            val catOk = filter.historyCategory == null ||
+                ObligationCategory.fromKey(record.category) == filter.historyCategory
+            val periodOk = when (filter.historyPeriod) {
+                HistoryPeriodFilter.ALL -> true
+                HistoryPeriodFilter.THIS_MONTH ->
+                    record.periodYear == currentYm.year && record.periodMonth == currentYm.month
+                HistoryPeriodFilter.LAST_3 ->
+                    YearMonthKey(record.periodYear, record.periodMonth) >= currentYm.plusMonths(-2)
+                HistoryPeriodFilter.LAST_6 ->
+                    YearMonthKey(record.periodYear, record.periodMonth) >= currentYm.plusMonths(-5)
+            }
+            val searchOk = query.isEmpty() ||
+                record.obligationTitle.lowercase().contains(query) ||
+                record.notes.lowercase().contains(query)
+            catOk && periodOk && searchOk
+        }
+        val historyTotalPaid = filteredPayments.sumOf { it.amountPaid }
+        val historyOnTimeCount = filteredPayments.count {
+            DateUtils.daysDiff(it.dueDateMillis, it.paidDateMillis) <= 0
+        }
+        val historyOnTimeRate = if (filteredPayments.isEmpty()) 0 else {
+            ((historyOnTimeCount * 100.0) / filteredPayments.size).toInt()
+        }
+
+        val analytics = buildAnalytics(obligations, payments, filter.analyticsPeriod, currentYm)
+        val upcomingAlerts = ReminderScheduler.computeUpcomingAlerts(obligations, payments, settings)
+
+        return AppUiState(
+            selectedMonth = selectedYm,
+            groups = groups,
+            groupCards = groupCards,
+            selectedGroupId = filter.selectedGroupId,
+            allObligationsCount = obligations.size,
+            monthlyItems = monthlyItems,
+            totalDueMonth = totalDueMonth,
+            totalPaidMonth = totalPaidMonth,
+            totalRemainingMonth = totalRemainingMonth,
+            paidCountMonth = paidCountMonth,
+            dueSoonCountMonth = dueSoonCountMonth,
+            overdueCountMonth = overdueCountMonth,
+            urgentHighlights = urgentHighlights,
+            allPayments = payments,
+            filteredPayments = filteredPayments,
+            historySearchQuery = filter.historySearch,
+            historyCategoryFilter = filter.historyCategory,
+            historyPeriodFilter = filter.historyPeriod,
+            historyTotalPaid = historyTotalPaid,
+            historyOnTimeRate = historyOnTimeRate,
+            analytics = analytics,
+            settings = settings,
+            upcomingAlerts = upcomingAlerts
+        )
+    }
+
+    private fun buildAnalytics(
+        obligations: List<ObligationEntity>,
+        allPayments: List<PaymentRecordEntity>,
+        period: AnalyticsPeriod,
+        currentYm: YearMonthKey
+    ): AnalyticsSnapshot {
+        val scopedPayments = when (period) {
+            AnalyticsPeriod.MONTHS_6 -> allPayments.filter {
+                YearMonthKey(it.periodYear, it.periodMonth) >= currentYm.plusMonths(-5)
+            }
+            AnalyticsPeriod.MONTHS_12 -> allPayments.filter {
+                YearMonthKey(it.periodYear, it.periodMonth) >= currentYm.plusMonths(-11)
+            }
+            AnalyticsPeriod.ALL -> allPayments
+        }
+
+        val totalPaid = scopedPayments.sumOf { it.amountPaid }
+        val distinctMonths = scopedPayments
+            .map { YearMonthKey(it.periodYear, it.periodMonth) }
+            .distinct()
+        val monthlyAverage = if (distinctMonths.isEmpty()) 0.0 else totalPaid / distinctMonths.size
+
+        val diffs = scopedPayments.map { DateUtils.daysDiff(it.dueDateMillis, it.paidDateMillis) }
+        val onTimeOrEarly = diffs.count { it <= 0 }
+        val late = diffs.count { it > 0 }
+        val onTimeRate = if (diffs.isEmpty()) 0 else ((onTimeOrEarly * 100.0) / diffs.size).toInt()
+        val avgDelay = if (diffs.isEmpty()) 0.0 else diffs.average()
+
+        val monthKeys: List<YearMonthKey> = when (period) {
+            AnalyticsPeriod.MONTHS_6 -> (5 downTo 0).map { currentYm.plusMonths(-it) }
+            AnalyticsPeriod.MONTHS_12 -> (11 downTo 0).map { currentYm.plusMonths(-it) }
+            AnalyticsPeriod.ALL -> {
+                val minYm = scopedPayments
+                    .minOfOrNull { YearMonthKey(it.periodYear, it.periodMonth) }
+                    ?: currentYm
+                val span = minYm.monthsBetween(currentYm).coerceIn(0, 11)
+                (span downTo 0).map { currentYm.plusMonths(-it) }
+            }
+        }
+        val paymentsByMonth = scopedPayments.groupBy { YearMonthKey(it.periodYear, it.periodMonth) }
+        val monthlySeries = monthKeys.map { ym ->
+            val list = paymentsByMonth[ym].orEmpty()
+            MonthlyBarPoint(
+                yearMonth = ym,
+                label = ym.shortLabelArabic(),
+                totalPaid = list.sumOf { it.amountPaid },
+                paymentCount = list.size
+            )
+        }
+
+        val categorySlices = if (totalPaid <= 0.0) emptyList() else {
+            scopedPayments
+                .groupBy { ObligationCategory.fromKey(it.category) }
+                .map { (cat, list) ->
+                    val sum = list.sumOf { it.amountPaid }
+                    CategorySlice(
+                        category = cat,
+                        amount = sum,
+                        percentage = (sum / totalPaid).toFloat(),
+                        count = list.size
+                    )
+                }
+                .sortedByDescending { it.amount }
+        }
+
+        val groupedByTitle = scopedPayments.groupBy { it.obligationTitle }
+        val rawTop = groupedByTitle.map { (title, list) ->
+            Triple(
+                title,
+                ObligationCategory.fromKey(list.first().category),
+                list.sumOf { it.amountPaid } to list.size
+            )
+        }.sortedByDescending { it.third.first }.take(5)
+        val maxObl = rawTop.firstOrNull()?.third?.first ?: 1.0
+        val topObligations = rawTop.map { (title, cat, pair) ->
+            TopObligationStat(
+                title = title,
+                category = cat,
+                totalPaid = pair.first,
+                paymentsCount = pair.second,
+                fractionOfMax = (pair.first / maxObl).toFloat().coerceIn(0f, 1f)
+            )
+        }
+
+        val paymentsByOblId = allPayments.filter { it.obligationId != null }.groupBy { it.obligationId!! }
+        val installments = obligations
+            .filter { it.category == ObligationCategory.INSTALLMENT.name && it.totalMonths != null }
+            .map { entity ->
+                val paidCount = paymentsByOblId[entity.id].orEmpty().size
+                val total = entity.totalMonths ?: 0
+                val remaining = (total - paidCount).coerceAtLeast(0)
+                InstallmentSummaryItem(
+                    entity = entity,
+                    paidMonths = paidCount.coerceAtMost(total),
+                    totalMonths = total,
+                    remainingMonths = remaining,
+                    remainingAmount = remaining * entity.amount,
+                    payoutYearMonth = null
+                )
+            }
+        val savingsCircles = obligations
+            .filter { it.category == ObligationCategory.SAVINGS_CIRCLE.name && it.totalMonths != null }
+            .map { entity ->
+                val paidCount = paymentsByOblId[entity.id].orEmpty().size
+                val total = entity.totalMonths ?: 0
+                val remaining = (total - paidCount).coerceAtLeast(0)
+                val payoutYm = entity.payoutMonthIndex?.let { idx ->
+                    YearMonthKey(entity.startYear, entity.startMonth).plusMonths(idx - 1)
+                }
+                InstallmentSummaryItem(
+                    entity = entity,
+                    paidMonths = paidCount.coerceAtMost(total),
+                    totalMonths = total,
+                    remainingMonths = remaining,
+                    remainingAmount = remaining * entity.amount,
+                    payoutYearMonth = payoutYm
+                )
+            }
+
+        return AnalyticsSnapshot(
+            period = period,
+            totalPaid = totalPaid,
+            monthlyAverage = monthlyAverage,
+            paymentCount = scopedPayments.size,
+            onTimeOrEarlyCount = onTimeOrEarly,
+            lateCount = late,
+            onTimeRatePercent = onTimeRate,
+            avgDelayDays = avgDelay,
+            topCategory = categorySlices.firstOrNull()?.category,
+            monthlySeries = monthlySeries,
+            categorySlices = categorySlices,
+            topObligations = topObligations,
+            installments = installments,
+            savingsCircles = savingsCircles,
+            totalRemainingInstallments = installments.sumOf { it.remainingAmount }
+        )
+    }
+}

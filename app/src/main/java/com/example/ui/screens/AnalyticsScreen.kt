@@ -1,0 +1,442 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.ui.components.CategoryDonutChart
+import com.example.ui.components.InfoStatTile
+import com.example.ui.components.MonthlySpendingBarChart
+import com.example.ui.components.SectionHeader
+import com.example.ui.theme.CatInstallment
+import com.example.ui.theme.CatSavingsCircle
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.StatusOverdue
+import com.example.ui.theme.StatusPaid
+import com.example.ui.viewmodel.AnalyticsPeriod
+import com.example.ui.viewmodel.AppUiState
+import com.example.util.DateUtils
+
+@Composable
+fun AnalyticsScreen(
+    state: AppUiState,
+    onPeriodChange: (AnalyticsPeriod) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val analytics = state.analytics
+    val currency = state.settings.currencySymbol
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "تحليل البيانات",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "ملخص مصروفاتك والتزامك بمواعيد السداد عبر الوقت",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Period selector chips
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnalyticsPeriod.entries.forEach { period ->
+                    FilterChip(
+                        selected = analytics.period == period,
+                        onClick = { onPeriodChange(period) },
+                        label = { Text(period.titleAr) }
+                    )
+                }
+            }
+        }
+
+        if (analytics.paymentCount == 0 && analytics.installments.isEmpty() && analytics.savingsCircles.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BarChart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                            modifier = Modifier.size(52.dp)
+                        )
+                        Text(
+                            text = "لا توجد بيانات كافية للتحليل حالياً",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "بمجرد تسجيل مدفوعاتك ستظهر لك هنا الرسوم البيانية الشهرية ونسب الالتزام بمواعيد الاستحقاق وتوزيع الإنفاق.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            // 2x2 KPI Grid
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        InfoStatTile(
+                            title = "إجمالي المدفوع",
+                            value = DateUtils.formatCurrency(analytics.totalPaid, currency),
+                            accent = EmeraldPrimary,
+                            subtitle = "${analytics.paymentCount} عملية دفع",
+                            modifier = Modifier.weight(1f)
+                        )
+                        InfoStatTile(
+                            title = "المتوسط الشهري",
+                            value = DateUtils.formatCurrency(analytics.monthlyAverage, currency),
+                            accent = GoldAccent,
+                            subtitle = "خلال ${analytics.period.titleAr}",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        InfoStatTile(
+                            title = "الالتزام بالموعد",
+                            value = if (analytics.paymentCount == 0) "—" else "${analytics.onTimeRatePercent}%",
+                            accent = StatusPaid,
+                            subtitle = "${analytics.onTimeOrEarlyCount} في الموعد أو مبكر",
+                            modifier = Modifier.weight(1f)
+                        )
+                        InfoStatTile(
+                            title = "أعلى فئة إنفاق",
+                            value = analytics.topCategory?.shortTitleAr ?: "—",
+                            accent = analytics.topCategory?.color ?: MaterialTheme.colorScheme.primary,
+                            subtitle = analytics.categorySlices.firstOrNull()?.let {
+                                "${(it.percentage * 100).toInt()}% من الإجمالي"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Monthly Bar Chart Card
+            if (analytics.paymentCount > 0) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SectionHeader(
+                                title = "تطور المدفوعات الشهرية",
+                                subtitle = "اضغط على أي عمود لعرض تفاصيل الشهر"
+                            )
+                            MonthlySpendingBarChart(
+                                points = analytics.monthlySeries,
+                                currency = currency
+                            )
+                        }
+                    }
+                }
+
+                // Category Donut Chart Card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            SectionHeader(
+                                title = "توزيع المدفوعات حسب النوع",
+                                subtitle = "فواتير، أقساط، جمعيات واشتراكات"
+                            )
+                            CategoryDonutChart(
+                                slices = analytics.categorySlices,
+                                totalAmount = analytics.totalPaid,
+                                currency = currency
+                            )
+                        }
+                    }
+                }
+
+                // Punctuality Comparison Card
+                item {
+                    val onTimeFrac = if (analytics.paymentCount == 0) 0f else {
+                        analytics.onTimeOrEarlyCount.toFloat() / analytics.paymentCount.toFloat()
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SectionHeader(
+                                title = "الانضباط في مواعيد السداد",
+                                subtitle = "مقارنة تاريخ الدفع الفعلي بتاريخ الاستحقاق"
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(StatusOverdue.copy(alpha = 0.25f))
+                            ) {
+                                if (onTimeFrac > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(onTimeFrac)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(StatusPaid)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "في الموعد / مبكر: ${analytics.onTimeOrEarlyCount}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StatusPaid,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "متأخر: ${analytics.lateCount}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StatusOverdue,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Top Obligations Ranking Card
+                if (analytics.topObligations.isNotEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SectionHeader(
+                                    title = "أعلى البنود تكلفة",
+                                    subtitle = "الالتزامات الأكثر إنفاقاً خلال الفترة المحددة"
+                                )
+                                analytics.topObligations.forEach { stat ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = stat.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = DateUtils.formatCurrency(stat.totalPaid, currency),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = stat.category.color
+                                            )
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { stat.fractionOfMax },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(7.dp)
+                                                .clip(RoundedCornerShape(50)),
+                                            color = stat.category.color,
+                                            trackColor = stat.category.color.copy(alpha = 0.14f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Active Installments Summary
+            if (analytics.installments.isNotEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SectionHeader(
+                                title = "ملخص الأقساط المتبقية",
+                                subtitle = "إجمالي المتبقي: ${DateUtils.formatCurrency(analytics.totalRemainingInstallments, currency)}"
+                            )
+                            analytics.installments.forEach { item ->
+                                val frac = if (item.totalMonths == 0) 0f else {
+                                    item.paidMonths.toFloat() / item.totalMonths.toFloat()
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "${item.entity.title} (${item.paidMonths}/${item.totalMonths})",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "متبقي ${DateUtils.formatCurrency(item.remainingAmount, currency)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = CatInstallment
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(50)),
+                                        color = CatInstallment,
+                                        trackColor = CatInstallment.copy(alpha = 0.16f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Savings Circles / ROSCA payout schedule
+            if (analytics.savingsCircles.isNotEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SectionHeader(
+                                title = "جدول الجمعيات ومواعيد القبض",
+                                subtitle = "تابع المدفوعات المتبقية وشهر القبض"
+                            )
+                            analytics.savingsCircles.forEach { item ->
+                                val frac = if (item.totalMonths == 0) 0f else {
+                                    item.paidMonths.toFloat() / item.totalMonths.toFloat()
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "${item.entity.title} (${item.paidMonths}/${item.totalMonths})",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = item.payoutYearMonth?.let { "القبض: ${it.labelArabic()}" } ?: "متبقي ${item.remainingMonths} شهر",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = CatSavingsCircle,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(50)),
+                                        color = CatSavingsCircle,
+                                        trackColor = CatSavingsCircle.copy(alpha = 0.16f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

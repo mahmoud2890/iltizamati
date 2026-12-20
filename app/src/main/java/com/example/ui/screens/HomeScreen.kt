@@ -1,0 +1,712 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.GroupIconOption
+import com.example.ui.components.ObligationItemCard
+import com.example.ui.components.SectionHeader
+import com.example.ui.theme.GoldLight
+import com.example.ui.theme.StatusOverdue
+import com.example.ui.theme.StatusUpcoming
+import com.example.ui.viewmodel.AppUiState
+import com.example.ui.viewmodel.GroupCardUi
+import com.example.ui.viewmodel.MonthlyObligationUi
+import com.example.util.DateUtils
+
+@Composable
+fun HomeScreen(
+    state: AppUiState,
+    hasNotificationPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onResetMonth: () -> Unit,
+    onOpenGroup: (Long) -> Unit,
+    onAddGroup: () -> Unit,
+    onPayObligation: (MonthlyObligationUi) -> Unit,
+    onEditObligation: (MonthlyObligationUi) -> Unit,
+    onAddTemplates: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currency = state.settings.currencySymbol
+    val progress = if (state.totalDueMonth <= 0.0) 0f else {
+        (state.totalPaidMonth / state.totalDueMonth).toFloat().coerceIn(0f, 1f)
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(durationMillis = 550),
+        label = "home_progress"
+    )
+    val isCurrentMonth = state.selectedMonth == DateUtils.currentYearMonth()
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Brand Header + Month Switcher
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "التزاماتي",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "رتّب التزاماتك داخل مفاتيح واضحة",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        IconButton(onClick = onPrevMonth) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "الشهر السابق",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Text(
+                            text = state.selectedMonth.labelArabic(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { if (!isCurrentMonth) onResetMonth() }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                        )
+                        IconButton(onClick = onNextMonth) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = "الشهر التالي",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Notification permission quick nudge (if missing)
+        if (!hasNotificationPermission && state.settings.notificationsEnabled) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "فعّل إشعارات التذكير",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "ليصلك تنبيه قبل مواعيد الفواتير والأقساط والجمعيات",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                        Button(
+                            onClick = onRequestPermission,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.height(40.dp)
+                        ) {
+                            Text("تفعيل", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Hero Monthly Summary Card with generated Emerald Artwork
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_summary_banner_1797756881810),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF0A3D2F).copy(alpha = 0.62f),
+                                    Color(0xFF06261D).copy(alpha = 0.88f)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "المتبقي للسداد هذا الشهر",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
+                            Text(
+                                text = DateUtils.formatCurrency(state.totalRemainingMonth, currency),
+                                style = MaterialTheme.typography.displayMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (state.settings.monthlyIncome > 0.0 && state.totalDueMonth > 0.0) {
+                            val pct = ((state.totalDueMonth / state.settings.monthlyIncome) * 100).toInt()
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = GoldLight.copy(alpha = 0.22f)
+                            ) {
+                                Text(
+                                    text = "$pct% من الدخل",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GoldLight,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Progress track
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LinearProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = GoldLight,
+                            trackColor = Color.White.copy(alpha = 0.2f)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "تم دفع: ${DateUtils.formatCurrency(state.totalPaidMonth, currency)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFA8F0D2)
+                            )
+                            Text(
+                                text = "الإجمالي: ${DateUtils.formatCurrency(state.totalDueMonth, currency)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.82f)
+                            )
+                        }
+                    }
+
+                    // Quick count pills
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HeroMiniPill(
+                            label = "مدفوع",
+                            count = state.paidCountMonth,
+                            dotColor = Color(0xFF56E3AA),
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroMiniPill(
+                            label = "قريباً",
+                            count = state.dueSoonCountMonth,
+                            dotColor = GoldLight,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroMiniPill(
+                            label = "متأخر",
+                            count = state.overdueCountMonth,
+                            dotColor = Color(0xFFFF8A8A),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Keys / Categories Grid Section
+        item {
+            SectionHeader(
+                title = "مفاتيح التزاماتك",
+                subtitle = "اضغط على أي مفتاح لإدارة البنود بداخله أو إضافة بنود جديدة",
+                trailing = {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onAddGroup() }
+                            .testTag("add_group_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "مفتاح جديد",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            )
+        }
+
+        // 2-column grid of Category Key Cards + "+ مفتاح جديد" tile
+        val gridRows = state.groupCards.chunked(2)
+        items(gridRows) { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                rowItems.forEach { card ->
+                    CategoryKeyTile(
+                        card = card,
+                        currency = currency,
+                        onClick = { onOpenGroup(card.group.id) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (rowItems.size == 1) {
+                    AddKeyPlaceholderTile(
+                        onClick = onAddGroup,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // If even number of keys, show a compact add-key button row underneath
+        if (state.groupCards.size % 2 == 0) {
+            item {
+                OutlinedButton(
+                    onClick = onAddGroup,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("إضافة مفتاح جديد (مثال: السيارة، السفر، المصروف الشخصي)")
+                }
+            }
+        }
+
+        // Empty-start guidance when no obligations have been added yet
+        if (state.allObligationsCount == 0) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_empty_obligations_1797756883013),
+                            contentDescription = "ابدأ بإضافة التزاماتك",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(136.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                        )
+                        Text(
+                            text = "ابدأ بتنظيم التزاماتك الشهرية",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "افتح أي مفتاح بالأعلى وأضف بنودك الخاصة، أو أضف قوالب جاهزة قابلة للتعديل بنقرة واحدة.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Button(
+                            onClick = onAddTemplates,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("add_templates_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("إضافة بنود جاهزة للتعديل")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Urgent / Up Next items preview
+        if (state.urgentHighlights.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(4.dp))
+                SectionHeader(
+                    title = "أقرب الالتزامات المستحقة",
+                    subtitle = "سجّل الدفع مباشرة عند السداد لتحديث التحليلات وإيقاف التنبيه"
+                )
+            }
+            items(state.urgentHighlights, key = { "urgent_${it.entity.id}" }) { item ->
+                ObligationItemCard(
+                    item = item,
+                    currency = currency,
+                    showGroupName = true,
+                    onPayClick = { onPayObligation(item) },
+                    onEditClick = { onEditObligation(item) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMiniPill(
+    label: String,
+    count: Int,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White.copy(alpha = 0.12f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "$count $label",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryKeyTile(
+    card: GroupCardUi,
+    currency: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(card.group.colorValue)
+    val alertColor = when {
+        card.overdueCount > 0 -> StatusOverdue
+        card.dueSoonCount > 0 -> StatusUpcoming
+        else -> null
+    }
+
+    Surface(
+        modifier = modifier
+            .height(148.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable { onClick() }
+            .testTag("key_card_${card.group.id}"),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = GroupIconOption.fromKey(card.group.iconKey),
+                        contentDescription = card.group.name,
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                if (alertColor != null) {
+                    val count = if (card.overdueCount > 0) card.overdueCount else card.dueSoonCount
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = alertColor.copy(alpha = 0.15f)
+                    ) {
+                        Text(
+                            text = "$count",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = alertColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                } else if (card.activeMonthItemsCount > 0 && card.paidCount == card.activeMonthItemsCount) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF16805A))
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = card.group.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = when (card.totalItemsCount) {
+                        0 -> "اضغط لإضافة بنود"
+                        1 -> "بند واحد"
+                        2 -> "بندان"
+                        in 3..10 -> "${card.totalItemsCount} بنود"
+                        else -> "${card.totalItemsCount} بنداً"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (card.totalDueMonth > 0.0) {
+                            DateUtils.formatCurrency(card.remainingMonth, currency)
+                        } else {
+                            "—"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (card.remainingMonth > 0.0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (card.totalDueMonth > 0.0) {
+                        Text(
+                            text = "${(card.progressFraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { card.progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.14f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddKeyPlaceholderTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(148.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .border(
+                width = 1.5.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(22.dp)
+            )
+            .clickable { onClick() },
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "إضافة مفتاح جديد",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "مفتاح جديد",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "أضف تصنيفاً مخصصاً",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

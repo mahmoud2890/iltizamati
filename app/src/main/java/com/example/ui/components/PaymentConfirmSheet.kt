@@ -1,0 +1,289 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.local.PaymentRecordEntity
+import com.example.data.model.PaymentMethod
+import com.example.util.DateUtils
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PaymentConfirmSheet(
+    title: String,
+    obligationId: Long?,
+    categoryKey: String,
+    expectedAmount: Double,
+    periodYear: Int,
+    periodMonth: Int,
+    dueDateMillis: Long,
+    existingPayment: PaymentRecordEntity?,
+    currency: String,
+    onDismiss: () -> Unit,
+    onSave: (PaymentRecordEntity) -> Unit,
+    onDelete: ((Long) -> Unit)? = null
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var amountText by remember(existingPayment, expectedAmount) {
+        val initial = existingPayment?.amountPaid ?: expectedAmount
+        mutableStateOf(
+            if (initial == initial.toLong().toDouble()) initial.toLong().toString()
+            else initial.toString()
+        )
+    }
+    var paidDateMillis by remember(existingPayment) {
+        mutableLongStateOf(existingPayment?.paidDateMillis ?: DateUtils.todayNoonMillis())
+    }
+    var method by remember(existingPayment) {
+        mutableStateOf(PaymentMethod.fromKey(existingPayment?.paymentMethod))
+    }
+    var notes by remember(existingPayment) {
+        mutableStateOf(existingPayment?.notes ?: "")
+    }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val (punctLabel, punctDiff) = remember(dueDateMillis, paidDateMillis) {
+        DateUtils.punctualityLabel(dueDateMillis, paidDateMillis)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (existingPayment == null) "تسجيل عملية دفع" else "تعديل سجل الدفع",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (existingPayment != null && onDelete != null) {
+                    IconButton(onClick = { onDelete(existingPayment.id) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "حذف سجل الدفع",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            // Due Date vs Paid Date comparison card
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "تاريخ الاستحقاق",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = DateUtils.formatArabicDate(dueDateMillis),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    PunctualityPill(diffDays = punctDiff, label = punctLabel)
+                }
+            }
+
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = {
+                    amountText = it.replace(',', '.')
+                    errorMsg = null
+                },
+                label = { Text("المبلغ المدفوع فعلياً ($currency)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("payment_amount_input")
+            )
+
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.size(8.dp))
+                Text("تاريخ الدفع الفعلي: ${DateUtils.formatArabicDate(paidDateMillis)}")
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "طريقة الدفع",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(PaymentMethod.entries) { item ->
+                        FilterChip(
+                            selected = method == item,
+                            onClick = { method = item },
+                            label = { Text(item.titleAr) }
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("ملاحظات (مثال: رقم الإيصال أو المرجع)") },
+                maxLines = 2,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (errorMsg != null) {
+                Text(
+                    text = errorMsg!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Button(
+                onClick = {
+                    val paidVal = amountText.toDoubleOrNull()
+                    if (paidVal == null || paidVal <= 0.0) {
+                        errorMsg = "يرجى إدخال مبلغ صحيح"
+                    } else {
+                        val record = PaymentRecordEntity(
+                            id = existingPayment?.id ?: 0L,
+                            obligationId = existingPayment?.obligationId ?: obligationId,
+                            obligationTitle = title,
+                            category = categoryKey,
+                            amountPaid = paidVal,
+                            expectedAmount = expectedAmount,
+                            periodYear = existingPayment?.periodYear ?: periodYear,
+                            periodMonth = existingPayment?.periodMonth ?: periodMonth,
+                            dueDateMillis = dueDateMillis,
+                            paidDateMillis = paidDateMillis,
+                            paymentMethod = method.name,
+                            notes = notes.trim(),
+                            createdAtMillis = existingPayment?.createdAtMillis ?: System.currentTimeMillis()
+                        )
+                        onSave(record)
+                    }
+                },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("confirm_payment_button")
+            ) {
+                Text(
+                    text = if (existingPayment == null) "تأكيد وتسجيل الدفع" else "حفظ التعديلات",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = paidDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let {
+                            paidDateMillis = DateUtils.normalizeToNoon(it)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("اختيار")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("إلغاء")
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}

@@ -1,0 +1,428 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.model.DarkModePref
+import com.example.data.model.ObligationCategory
+import com.example.ui.components.CategoryIconBadge
+import com.example.ui.components.SectionHeader
+import com.example.ui.viewmodel.AppUiState
+import com.example.util.DateUtils
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    state: AppUiState,
+    hasNotificationPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onToggleLeadDay: (Int) -> Unit,
+    onSelectReminderTime: (Int, Int) -> Unit,
+    onSendTestNotification: () -> Unit,
+    onSelectCurrency: (String) -> Unit,
+    onSaveMonthlyIncome: (Double) -> Unit,
+    onSelectDarkMode: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val settings = state.settings
+    var showTimePicker by remember { mutableStateOf(false) }
+    var incomeText by remember(settings.monthlyIncome) {
+        mutableStateOf(
+            if (settings.monthlyIncome <= 0.0) ""
+            else if (settings.monthlyIncome == settings.monthlyIncome.toLong().toDouble()) {
+                settings.monthlyIncome.toLong().toString()
+            } else {
+                settings.monthlyIncome.toString()
+            }
+        )
+    }
+    val currencies = listOf("ج.م", "ر.س", "د.إ", "د.ك", "د.أ", "د.م", "$", "€")
+    val leadDayOptions = listOf(0, 1, 2, 3, 5, 7, 14)
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "التنبيهات والإعدادات",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "اضبط مواعيد التذكير قبل الاستحقاق وإعدادات التطبيق",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Notification Permission Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = if (hasNotificationPermission) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (hasNotificationPermission) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        },
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (hasNotificationPermission) "إذن الإشعارات مفعّل" else "إذن الإشعارات مطلوب",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (hasNotificationPermission) {
+                                "سيصلك تنبيه تلقائي قبل مواعيد الدفع حتى عند إغلاق التطبيق"
+                            } else {
+                                "امنح الإذن حتى نتمكن من إرسال تذكيرات الفواتير والأقساط"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!hasNotificationPermission) {
+                        Button(
+                            onClick = onRequestPermission,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(42.dp)
+                        ) {
+                            Text("سماح")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Notification Preferences Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "تفعيل التنبيهات التلقائية",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "تنبيهات لجميع البنود المفعّل بها التذكير",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.notificationsEnabled,
+                            onCheckedChange = onToggleNotifications
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "متى نذكّرك قبل موعد الاستحقاق؟ (يمكنك اختيار أكثر من توقيت)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            leadDayOptions.forEach { days ->
+                                val selected = settings.reminderLeadDays.contains(days)
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onToggleLeadDay(days) },
+                                    label = { Text(DateUtils.leadDaysLabel(days)) }
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showTimePicker = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "وقت إرسال التنبيه: ${DateUtils.formatTimeArabic(settings.reminderHour, settings.reminderMinute)}"
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            if (hasNotificationPermission) {
+                                onSendTestNotification()
+                            } else {
+                                onRequestPermission()
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("test_notification_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("إرسال تنبيه تجريبي الآن")
+                    }
+                }
+            }
+        }
+
+        // Upcoming Scheduled Alerts Preview
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SectionHeader(
+                        title = "التنبيهات القادمة المجدولة",
+                        subtitle = if (state.upcomingAlerts.isEmpty()) {
+                            "لا توجد تنبيهات مجدولة حالياً"
+                        } else {
+                            "أقرب ${state.upcomingAlerts.take(5).size} تنبيهات تلقائية"
+                        }
+                    )
+                    if (state.upcomingAlerts.isNotEmpty()) {
+                        state.upcomingAlerts.take(5).forEach { alert ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CategoryIconBadge(
+                                    category = ObligationCategory.fromKey(alert.categoryKey),
+                                    size = 38.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = alert.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${DateUtils.leadDaysLabel(alert.leadDays)} • ${DateUtils.formatDateTimeArabic(alert.triggerAtMillis)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = DateUtils.formatCurrency(alert.amount, settings.currencySymbol),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Currency, Income & Theme
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "العملة والميزانية والمظهر",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "العملة",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(currencies) { symbol ->
+                                FilterChip(
+                                    selected = settings.currencySymbol == symbol,
+                                    onClick = { onSelectCurrency(symbol) },
+                                    label = { Text(symbol) }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = incomeText,
+                            onValueChange = { incomeText = it.replace(',', '.') },
+                            label = { Text("الدخل الشهري (اختياري)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val valDouble = incomeText.toDoubleOrNull() ?: 0.0
+                                onSaveMonthlyIncome(valDouble)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(52.dp)
+                        ) {
+                            Text("حفظ")
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "المظهر",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DarkModePref.entries.forEach { pref ->
+                                FilterChip(
+                                    selected = settings.darkModePref == pref.name,
+                                    onClick = { onSelectDarkMode(pref.name) },
+                                    label = { Text(pref.titleAr) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTimePicker) {
+        val pickerState = rememberTimePickerState(
+            initialHour = settings.reminderHour,
+            initialMinute = settings.reminderMinute,
+            is24Hour = false
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSelectReminderTime(pickerState.hour, pickerState.minute)
+                        showTimePicker = false
+                    }
+                ) {
+                    Text("حفظ الوقت")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text("إلغاء")
+                }
+            },
+            title = { Text("اختيار وقت التنبيه اليومي") },
+            text = { TimePicker(state = pickerState) }
+        )
+    }
+}

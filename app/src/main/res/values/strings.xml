@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">التزاماتي</string>
+    <string name="notification_channel_name">تذكيرات الالتزامات</string>
+    <string name="notification_channel_desc">تنبيهات قبل مواعيد دفع الفواتير والأقساط والجمعيات الشهرية</string>
+    <string name="action_mark_paid">تم الدفع</string>
+    <string name="action_snooze_day">تأجيل ليوم</string>
+    <string name="nav_home">التزاماتي</string>
+    <string name="nav_history">المدفوعات</string>
+    <string name="nav_analytics">التحليلات</string>
+    <string name="nav_settings">التنبيهات</string>
+</resources>
