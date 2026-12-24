@@ -69,7 +69,6 @@ fun ObligationEditorSheet(
     editingObligation: ObligationEntity?,
     selectedMonth: YearMonthKey,
     currency: String,
-    monthCalcMode: MonthCalcMode = MonthCalcMode.CALENDAR,
     isCurrentCycle: Boolean = true,
     cycleStartMillis: Long = DateUtils.dateToNoonMillis(selectedMonth.year, selectedMonth.month, 1),
     onDismiss: () -> Unit,
@@ -113,6 +112,9 @@ fun ObligationEditorSheet(
         )
     }
     var showDatePicker by remember { mutableStateOf(false) }
+    var recurrenceMode by remember(editingObligation) {
+        mutableStateOf(editingObligation?.calcMode ?: MonthCalcMode.CALENDAR)
+    }
     var totalMonthsText by remember(editingObligation) {
         mutableStateOf(editingObligation?.totalMonths?.toString() ?: "")
     }
@@ -285,11 +287,11 @@ fun ObligationEditorSheet(
                     .testTag("obligation_amount_input")
             )
 
-            // Due date picker matching QuickExpenseSheet calendar style
+            // Due date picker matching QuickExpenseSheet calendar style + per-bill recurrence choice
             val pickedDay = remember(selectedDueDateMillis) {
                 Calendar.getInstance().apply { timeInMillis = selectedDueDateMillis }.get(Calendar.DAY_OF_MONTH)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { showDatePicker = true },
                     shape = RoundedCornerShape(16.dp),
@@ -306,10 +308,45 @@ fun ObligationEditorSheet(
                     Spacer(Modifier.size(8.dp))
                     Text("تاريخ الاستحقاق: ${DateUtils.formatArabicDate(selectedDueDateMillis)}")
                 }
+
                 Text(
-                    text = when (monthCalcMode) {
+                    text = "نظام تكرار هذا البند",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MonthCalcMode.entries.forEach { mode ->
+                        val selected = recurrenceMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .clickable { recurrenceMode = mode }
+                                .testTag("obligation_recurrence_${mode.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.titleAr,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = when (recurrenceMode) {
                         MonthCalcMode.CALENDAR -> "يتكرر يوم $pickedDay من كل شهر ميلادي"
-                        MonthCalcMode.FIXED_30 -> "يتكرر كل 30 يوماً فعلياً بدءاً من هذا التاريخ"
+                        MonthCalcMode.FIXED_30 -> "يتكرر كل 30 يوماً فعلياً بدءاً من هذا التاريخ (مناسب لفواتير الموبايل والباقات)"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -468,6 +505,7 @@ fun ObligationEditorSheet(
                                 payoutAmount = if (category == ObligationCategory.SAVINGS_CIRCLE) payoutAmt else null,
                                 reminderEnabled = reminderEnabled,
                                 customLeadDays = customLeadDays,
+                                recurrenceMode = recurrenceMode.name,
                                 notes = notes.trim(),
                                 isActive = true,
                                 createdAtMillis = editingObligation?.createdAtMillis ?: System.currentTimeMillis()

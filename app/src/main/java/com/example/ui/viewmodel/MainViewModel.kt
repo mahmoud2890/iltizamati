@@ -350,12 +350,6 @@ class MainViewModel(
         }
     }
 
-    fun setMonthCalcMode(mode: MonthCalcMode) {
-        viewModelScope.launch {
-            repository.setMonthCalcMode(mode)
-        }
-    }
-
     private fun buildState(
         groups: List<ObligationGroupEntity>,
         obligations: List<ObligationEntity>,
@@ -365,10 +359,9 @@ class MainViewModel(
     ): AppUiState {
         val todayNoon = DateUtils.todayNoonMillis()
         val monthStartDay = settings.monthStartDay
-        val calcMode = settings.calcMode
         val currentCycle = DateUtils.currentCycleKey(monthStartDay)
         val selectedYm = filter.selectedMonthOverride ?: currentCycle
-        val cycleRange = DateUtils.cycleRange(selectedYm, monthStartDay, calcMode)
+        val cycleRange = DateUtils.cycleRange(selectedYm, monthStartDay, MonthCalcMode.CALENDAR)
         val groupMap = groups.associateBy { it.id }
 
         val scheduledPaymentsByOblId = payments
@@ -382,6 +375,7 @@ class MainViewModel(
             .sortedByDescending { it.paidDateMillis }
 
         val monthlyItems = obligations.mapNotNull { obligation ->
+            val calcMode = obligation.calcMode
             val occ = DateUtils.dueOccurrenceInRange(
                 startYear = obligation.startYear,
                 startMonth = obligation.startMonth,
@@ -519,8 +513,7 @@ class MainViewModel(
             allPayments = payments,
             period = filter.analyticsPeriod,
             currentCycle = currentCycle,
-            monthStartDay = monthStartDay,
-            calcMode = calcMode
+            monthStartDay = monthStartDay
         )
         val upcomingAlerts = ReminderScheduler.computeUpcomingAlerts(obligations, payments, settings)
 
@@ -566,8 +559,7 @@ class MainViewModel(
         allPayments: List<PaymentRecordEntity>,
         period: AnalyticsPeriod,
         currentCycle: YearMonthKey,
-        monthStartDay: Int,
-        calcMode: MonthCalcMode
+        monthStartDay: Int
     ): AnalyticsSnapshot {
         fun cycleOf(record: PaymentRecordEntity): YearMonthKey =
             if (record.isFlexible) DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
@@ -615,7 +607,7 @@ class MainViewModel(
         val paymentsByMonth = scopedPayments.groupBy { cycleOf(it) }
         val monthlySeries = monthKeys.map { ym ->
             val list = paymentsByMonth[ym].orEmpty()
-            val label = DateUtils.cycleRange(ym, monthStartDay, calcMode).shortLabelArabic(monthStartDay)
+            val label = DateUtils.cycleRange(ym, monthStartDay, MonthCalcMode.CALENDAR).shortLabelArabic(monthStartDay)
             MonthlyBarPoint(
                 yearMonth = ym,
                 label = label,

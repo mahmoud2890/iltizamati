@@ -53,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.GroupIconOption
-import com.example.data.model.MonthCalcMode
 import com.example.ui.components.ObligationItemCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.GoldLight
@@ -260,29 +259,11 @@ fun HomeScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "إجمالي التزامات ومصاريف الشهر",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.8f)
-                                )
-                                if (state.settings.calcMode == MonthCalcMode.FIXED_30) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color.White.copy(alpha = 0.16f)
-                                    ) {
-                                        Text(
-                                            text = "ثابت 30 يوم",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = GoldLight,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            Text(
+                                text = "إجمالي التزامات ومصاريف الشهر",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
                             Text(
                                 text = DateUtils.formatCurrency(state.totalCombinedMonth, currency),
                                 style = MaterialTheme.typography.displayMedium,

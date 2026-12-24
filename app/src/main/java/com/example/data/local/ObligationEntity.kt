@@ -2,6 +2,7 @@ package com.example.data.local
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.data.model.MonthCalcMode
 
 @Entity(tableName = "obligations")
 data class ObligationEntity(
@@ -18,7 +19,11 @@ data class ObligationEntity(
     val payoutAmount: Double? = null,
     val reminderEnabled: Boolean = true,
     val customLeadDays: Int? = null,
+    val recurrenceMode: String = MonthCalcMode.CALENDAR.name,
     val notes: String = "",
     val isActive: Boolean = true,
     val createdAtMillis: Long = System.currentTimeMillis()
-)
+) {
+    val calcMode: MonthCalcMode
+        get() = MonthCalcMode.fromKey(recurrenceMode)
+}

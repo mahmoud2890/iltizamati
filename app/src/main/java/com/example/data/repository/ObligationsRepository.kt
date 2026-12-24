@@ -8,7 +8,6 @@ import com.example.data.local.ObligationGroupEntity
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.local.SettingsStore
 import com.example.data.model.GroupIconOption
-import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
 import com.example.notifications.ReminderScheduler
 import com.example.util.DateUtils
@@ -249,11 +248,6 @@ class ObligationsRepository(
 
     suspend fun setMonthStartDay(day: Int) {
         settingsStore.setMonthStartDay(day)
-        syncAlarms()
-    }
-
-    suspend fun setMonthCalcMode(mode: MonthCalcMode) {
-        settingsStore.setMonthCalcMode(mode)
         syncAlarms()
     }
 

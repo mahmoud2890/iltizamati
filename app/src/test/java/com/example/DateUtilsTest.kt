@@ -87,4 +87,29 @@ class DateUtilsTest {
         assertEquals(12, occ.periodMonth)
         assertEquals(DateUtils.dateToNoonMillis(2026, 12, 10), occ.dueDateMillis)
     }
+
+    @Test
+    fun `per-bill CALENDAR and FIXED_30 coexist cleanly inside same salary cycle`() {
+        val novCycle = DateUtils.cycleRange(YearMonthKey(2026, 11), 24, MonthCalcMode.CALENDAR)
+        val rentOcc = DateUtils.dueOccurrenceInRange(
+            startYear = 2026,
+            startMonth = 10,
+            dueDayOfMonth = 1,
+            totalMonths = null,
+            range = novCycle,
+            mode = MonthCalcMode.CALENDAR
+        )
+        val mobileOcc = DateUtils.dueOccurrenceInRange(
+            startYear = 2026,
+            startMonth = 10,
+            dueDayOfMonth = 1,
+            totalMonths = null,
+            range = novCycle,
+            mode = MonthCalcMode.FIXED_30
+        )
+        assertNotNull(rentOcc)
+        assertNotNull(mobileOcc)
+        assertEquals(DateUtils.dateToNoonMillis(2026, 12, 1), rentOcc!!.dueDateMillis)
+        assertEquals(DateUtils.dateToNoonMillis(2026, 11, 30), mobileOcc!!.dueDateMillis)
+    }
 }

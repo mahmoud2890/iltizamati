@@ -414,12 +414,6 @@ private fun IltizamatiApp(
                                 scope.launch {
                                     snackbarHostState.showSnackbar("تم تعيين بداية الشهر المالي: يوم $day")
                                 }
-                            },
-                            onSelectMonthCalcMode = { mode ->
-                                viewModel.setMonthCalcMode(mode)
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("تم التبديل إلى: ${mode.titleAr}")
-                                }
                             }
                         )
                     }
@@ -458,7 +452,6 @@ private fun IltizamatiApp(
             editingObligation = editingObligation,
             selectedMonth = state.selectedMonth,
             currency = state.settings.currencySymbol,
-            monthCalcMode = state.settings.calcMode,
             isCurrentCycle = state.isCurrentCycle,
             cycleStartMillis = state.selectedCycleRange.startMillis,
             onDismiss = { showObligationSheet = false },

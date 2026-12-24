@@ -39,11 +39,11 @@ object ReminderScheduler {
 
         val fromMillis = DateUtils.addDaysNoon(DateUtils.todayNoonMillis(), -1)
         val toMillis = DateUtils.addDaysNoon(DateUtils.todayNoonMillis(), 95)
-        val calcMode = settings.calcMode
         val alerts = mutableListOf<ScheduledAlertPreview>()
 
         obligations.filter { it.isActive && it.reminderEnabled }.forEach { obligation ->
             val leads = obligation.customLeadDays?.let { setOf(it) } ?: settings.reminderLeadDays
+            val calcMode = obligation.calcMode
             val occs = DateUtils.upcomingOccurrences(
                 startYear = obligation.startYear,
                 startMonth = obligation.startMonth,

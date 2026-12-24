@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
@@ -36,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -77,7 +74,6 @@ fun SettingsScreen(
     onSaveMonthlyIncome: (Double) -> Unit,
     onSelectDarkMode: (String) -> Unit,
     onSelectMonthStartDay: (Int) -> Unit,
-    onSelectMonthCalcMode: (MonthCalcMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings = state.settings
@@ -171,14 +167,14 @@ fun SettingsScreen(
             }
         }
 
-        // Financial Month & Due Date Calculation Card
+        // Financial Month Start Day Card (always normal calendar month cycle)
         item {
             val quickStartDays = listOf(1, 24, 25, 27, 28)
-            val currentCyclePreview = remember(settings.monthStartDay, settings.calcMode) {
+            val currentCyclePreview = remember(settings.monthStartDay) {
                 DateUtils.cycleRange(
                     DateUtils.currentCycleKey(settings.monthStartDay),
                     settings.monthStartDay,
-                    settings.calcMode
+                    MonthCalcMode.CALENDAR
                 ).labelArabic(settings.monthStartDay)
             }
             Surface(
@@ -203,7 +199,7 @@ fun SettingsScreen(
                         )
                         Column {
                             Text(
-                                text = "إعدادات الشهر المالي والاستحقاق",
+                                text = "بداية الشهر المالي",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -260,67 +256,11 @@ fun SettingsScreen(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "نظام حساب الشهر",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        MonthCalcMode.entries.forEach { mode ->
-                            val selected = settings.calcMode == mode
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(
-                                        width = if (selected) 1.5.dp else 0.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable { onSelectMonthCalcMode(mode) }
-                                    .testTag("month_calc_mode_${mode.name.lowercase()}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    RadioButton(
-                                        selected = selected,
-                                        onClick = { onSelectMonthCalcMode(mode) }
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = mode.titleAr,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = mode.subtitleAr,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        text = "يُحسب الشهر المالي دائماً كشهر ميلادي عادي، ويمكنك تحديد تكرار أي فاتورة على حدة (شهر عادي أو كل 30 يوم) من داخل صفحة إضافة أو تعديل البند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

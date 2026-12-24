@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.data.model.MonthCalcMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -25,12 +24,8 @@ data class AppSettings(
     val currencySymbol: String = "ج.م",
     val monthlyIncome: Double = 0.0,
     val darkModePref: String = "SYSTEM",
-    val monthStartDay: Int = 1,
-    val monthCalcMode: String = MonthCalcMode.CALENDAR.name
-) {
-    val calcMode: MonthCalcMode
-        get() = MonthCalcMode.fromKey(monthCalcMode)
-}
+    val monthStartDay: Int = 1
+)
 
 class SettingsStore(private val context: Context) {
 
@@ -43,7 +38,6 @@ class SettingsStore(private val context: Context) {
         val MONTHLY_INCOME = doublePreferencesKey("monthly_income")
         val DARK_MODE_PREF = stringPreferencesKey("dark_mode_pref")
         val MONTH_START_DAY = intPreferencesKey("month_start_day")
-        val MONTH_CALC_MODE = stringPreferencesKey("month_calc_mode")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -62,8 +56,7 @@ class SettingsStore(private val context: Context) {
             currencySymbol = prefs[Keys.CURRENCY_SYMBOL] ?: "ج.م",
             monthlyIncome = prefs[Keys.MONTHLY_INCOME] ?: 0.0,
             darkModePref = prefs[Keys.DARK_MODE_PREF] ?: "SYSTEM",
-            monthStartDay = (prefs[Keys.MONTH_START_DAY] ?: 1).coerceIn(1, 31),
-            monthCalcMode = prefs[Keys.MONTH_CALC_MODE] ?: MonthCalcMode.CALENDAR.name
+            monthStartDay = (prefs[Keys.MONTH_START_DAY] ?: 1).coerceIn(1, 31)
         )
     }
 
@@ -109,9 +102,5 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setMonthStartDay(day: Int) {
         context.dataStore.edit { it[Keys.MONTH_START_DAY] = day.coerceIn(1, 31) }
-    }
-
-    suspend fun setMonthCalcMode(mode: MonthCalcMode) {
-        context.dataStore.edit { it[Keys.MONTH_CALC_MODE] = mode.name }
     }
 }

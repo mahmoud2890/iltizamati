@@ -113,8 +113,8 @@ enum class DarkModePref(val titleAr: String) {
 }
 
 enum class MonthCalcMode(val titleAr: String, val subtitleAr: String) {
-    CALENDAR("شهر عادي", "يتبع أيام الشهر الفعلية (28 / 30 / 31 يوم)"),
-    FIXED_30("ثابت 30 يوماً", "تُحسب الدورات ومواعيد الاستحقاق كل 30 يوماً فعلياً");
+    CALENDAR("شهر عادي", "يتكرر في نفس اليوم من كل شهر ميلادي"),
+    FIXED_30("كل 30 يوم", "يتكرر كل 30 يوماً فعلياً (مناسب لفواتير الموبايل والباقات)");
 
     companion object {
         fun fromKey(key: String?): MonthCalcMode {
