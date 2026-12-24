@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,32 +18,45 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.PaymentRecordEntity
+import com.example.data.model.GroupIconOption
 import com.example.data.model.ObligationCategory
 import com.example.data.model.PaymentMethod
 import com.example.ui.components.CategoryIconBadge
+import com.example.ui.components.CustomDateRangeDialog
 import com.example.ui.components.InfoStatTile
 import com.example.ui.components.PunctualityPill
+import com.example.ui.components.SectionHeader
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.StatusPaid
 import com.example.ui.viewmodel.AppUiState
+import com.example.ui.viewmodel.HistoryGroupCardUi
 import com.example.ui.viewmodel.HistoryPeriodFilter
 import com.example.ui.viewmodel.HistoryTypeFilter
 import com.example.util.DateUtils
@@ -52,11 +67,14 @@ fun PaymentHistoryScreen(
     onSearchChange: (String) -> Unit,
     onCategoryFilterChange: (ObligationCategory?) -> Unit,
     onPeriodFilterChange: (HistoryPeriodFilter) -> Unit,
+    onCustomRangeSelected: (startMillis: Long, endMillis: Long) -> Unit,
     onTypeFilterChange: (HistoryTypeFilter) -> Unit,
+    onOpenGroup: (String) -> Unit,
     onEditPayment: (PaymentRecordEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val currency = state.settings.currencySymbol
+    var showRangePicker by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -136,11 +154,79 @@ fun PaymentHistoryScreen(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HistoryPeriodFilter.entries) { period ->
+                    val isCustom = period == HistoryPeriodFilter.CUSTOM
+                    val selected = state.historyPeriodFilter == period
+                    val chipLabel = if (isCustom && selected && state.historyCustomRange != null) {
+                        state.historyCustomRange.labelArabic()
+                    } else {
+                        period.titleAr
+                    }
                     FilterChip(
-                        selected = state.historyPeriodFilter == period,
-                        onClick = { onPeriodFilterChange(period) },
-                        label = { Text(period.titleAr) }
+                        selected = selected,
+                        onClick = {
+                            if (isCustom) {
+                                showRangePicker = true
+                            } else {
+                                onPeriodFilterChange(period)
+                            }
+                        },
+                        label = { Text(chipLabel, maxLines = 1) },
+                        leadingIcon = if (isCustom) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = "اختيار فترة مخصصة",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else null,
+                        modifier = if (isCustom) Modifier.testTag("history_custom_range_chip") else Modifier
                     )
+                }
+            }
+        }
+
+        if (state.historyPeriodFilter == HistoryPeriodFilter.CUSTOM && state.historyCustomRange != null) {
+            item {
+                Surface(
+                    onClick = { showRangePicker = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("history_custom_range_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "الفترة المختارة: ${state.historyCustomRange.labelArabic()}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "تعديل الفترة",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -165,6 +251,36 @@ fun PaymentHistoryScreen(
             }
         }
 
+        // Section header for main payment keys
+        item {
+            SectionHeader(
+                title = "مفاتيح المدفوعات",
+                subtitle = "اضغط على أي مفتاح لعرض البنود المدفوعة بداخله"
+            )
+        }
+
+        // 2-column grid of category key cards mirroring HomeScreen
+        val gridRows = state.historyGroupCards.chunked(2)
+        items(gridRows) { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                rowItems.forEach { card ->
+                    HistoryGroupKeyTile(
+                        card = card,
+                        totalFilteredPaid = state.historyTotalPaid,
+                        currency = currency,
+                        onClick = { onOpenGroup(card.key) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (rowItems.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
         if (state.filteredPayments.isEmpty()) {
             item {
                 Surface(
@@ -176,7 +292,7 @@ fun PaymentHistoryScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(32.dp),
+                            .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -184,15 +300,16 @@ fun PaymentHistoryScreen(
                             imageVector = Icons.Rounded.History,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = "لا توجد مدفوعات مسجلة بعد",
+                            text = "لا توجد مدفوعات مطابقة للفترة الحالية",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "عند تسجيل دفع أي بند من التزاماتك، سيظهر هنا بتفاصيل المبلغ وتاريخ الاستحقاق وتاريخ الدفع الفعلي.",
+                            text = "عند تسجيل دفع أي بند، سيظهر داخل مفتاحه بتفاصيل المبلغ وتاريخ الاستحقاق والدفع الفعلي.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -200,8 +317,15 @@ fun PaymentHistoryScreen(
                     }
                 }
             }
-        } else {
-            items(state.filteredPayments, key = { it.id }) { record ->
+        } else if (state.historySearchQuery.isNotBlank()) {
+            item {
+                Spacer(Modifier.height(2.dp))
+                SectionHeader(
+                    title = "نتائج البحث (${state.filteredPayments.size})",
+                    subtitle = "بنود مدفوعة مطابقة لكلمة البحث"
+                )
+            }
+            items(state.filteredPayments, key = { "search_${it.id}" }) { record ->
                 PaymentRecordCard(
                     record = record,
                     currency = currency,
@@ -210,10 +334,149 @@ fun PaymentHistoryScreen(
             }
         }
     }
+
+    if (showRangePicker) {
+        CustomDateRangeDialog(
+            initialRange = state.historyCustomRange,
+            onDismiss = { showRangePicker = false },
+            onConfirm = { startMillis, endMillis ->
+                onCustomRangeSelected(startMillis, endMillis)
+                showRangePicker = false
+            }
+        )
+    }
 }
 
 @Composable
-private fun PaymentRecordCard(
+private fun HistoryGroupKeyTile(
+    card: HistoryGroupCardUi,
+    totalFilteredPaid: Double,
+    currency: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(card.colorValue)
+    val shareFraction = if (totalFilteredPaid <= 0.0 || card.totalPaid <= 0.0) 0f else {
+        (card.totalPaid / totalFilteredPaid).toFloat().coerceIn(0f, 1f)
+    }
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .height(148.dp)
+            .testTag("history_key_card_${card.key}"),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = GroupIconOption.fromKey(card.iconKey),
+                        contentDescription = card.name,
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                if (card.payments.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = accent.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "${card.payments.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = card.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val countText = when (card.payments.size) {
+                    0 -> "لا توجد مدفوعات"
+                    1 -> "عملية دفع واحدة"
+                    2 -> "عمليتا دفع"
+                    in 3..10 -> "${card.payments.size} عمليات دفع"
+                    else -> "${card.payments.size} عملية دفع"
+                }
+                Text(
+                    text = countText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (card.totalPaid > 0.0) {
+                            DateUtils.formatCurrency(card.totalPaid, currency)
+                        } else {
+                            "—"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (card.totalPaid > 0.0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (card.totalPaid > 0.0 && totalFilteredPaid > 0.0) {
+                        Text(
+                            text = "${(shareFraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { shareFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.14f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PaymentRecordCard(
     record: PaymentRecordEntity,
     currency: String,
     onClick: () -> Unit

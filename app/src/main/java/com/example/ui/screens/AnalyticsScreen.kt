@@ -14,9 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -24,14 +28,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.CategoryDonutChart
+import com.example.ui.components.CustomDateRangeDialog
 import com.example.ui.components.InfoStatTile
 import com.example.ui.components.MonthlySpendingBarChart
 import com.example.ui.components.SectionHeader
@@ -49,10 +59,12 @@ import com.example.util.DateUtils
 fun AnalyticsScreen(
     state: AppUiState,
     onPeriodChange: (AnalyticsPeriod) -> Unit,
+    onCustomRangeSelected: (startMillis: Long, endMillis: Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val analytics = state.analytics
     val currency = state.settings.currencySymbol
+    var showRangePicker by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -76,13 +88,81 @@ fun AnalyticsScreen(
 
         // Period selector chips
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AnalyticsPeriod.entries.forEach { period ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AnalyticsPeriod.entries) { period ->
+                    val isCustom = period == AnalyticsPeriod.CUSTOM
+                    val selected = analytics.period == period
+                    val chipLabel = if (isCustom && selected && state.analyticsCustomRange != null) {
+                        state.analyticsCustomRange.labelArabic()
+                    } else {
+                        period.titleAr
+                    }
                     FilterChip(
-                        selected = analytics.period == period,
-                        onClick = { onPeriodChange(period) },
-                        label = { Text(period.titleAr) }
+                        selected = selected,
+                        onClick = {
+                            if (isCustom) {
+                                showRangePicker = true
+                            } else {
+                                onPeriodChange(period)
+                            }
+                        },
+                        label = { Text(chipLabel, maxLines = 1) },
+                        leadingIcon = if (isCustom) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = "اختيار فترة مخصصة",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else null,
+                        modifier = if (isCustom) Modifier.testTag("analytics_custom_range_chip") else Modifier
                     )
+                }
+            }
+        }
+
+        if (analytics.period == AnalyticsPeriod.CUSTOM && state.analyticsCustomRange != null) {
+            item {
+                Surface(
+                    onClick = { showRangePicker = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("analytics_custom_range_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "الفترة المختارة: ${state.analyticsCustomRange.labelArabic()}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "تعديل الفترة",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -141,7 +221,7 @@ fun AnalyticsScreen(
                             title = "المتوسط الشهري",
                             value = DateUtils.formatCurrency(analytics.monthlyAverage, currency),
                             accent = GoldAccent,
-                            subtitle = "خلال ${analytics.period.titleAr}",
+                            subtitle = "خلال ${analytics.customRangeLabel ?: analytics.period.titleAr}",
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -497,5 +577,16 @@ fun AnalyticsScreen(
                 }
             }
         }
+    }
+
+    if (showRangePicker) {
+        CustomDateRangeDialog(
+            initialRange = state.analyticsCustomRange,
+            onDismiss = { showRangePicker = false },
+            onConfirm = { startMillis, endMillis ->
+                onCustomRangeSelected(startMillis, endMillis)
+                showRangePicker = false
+            }
+        )
     }
 }

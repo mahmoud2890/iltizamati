@@ -112,4 +112,21 @@ class DateUtilsTest {
         assertEquals(DateUtils.dateToNoonMillis(2026, 12, 1), rentOcc!!.dueDateMillis)
         assertEquals(DateUtils.dateToNoonMillis(2026, 11, 30), mobileOcc!!.dueDateMillis)
     }
+
+    @Test
+    fun `CustomDateRange includes boundary days and excludes outside days`() {
+        val start = DateUtils.dateToNoonMillis(2026, 12, 5)
+        val end = DateUtils.dateToNoonMillis(2026, 12, 12)
+        val range = com.example.ui.viewmodel.CustomDateRange(start, end)
+
+        assertTrue(!range.contains(DateUtils.dateToNoonMillis(2026, 12, 4)))
+        assertTrue(range.contains(DateUtils.dateToNoonMillis(2026, 12, 5)))
+        assertTrue(range.contains(DateUtils.dateToNoonMillis(2026, 12, 8)))
+        assertTrue(range.contains(DateUtils.dateToNoonMillis(2026, 12, 12)))
+        assertTrue(!range.contains(DateUtils.dateToNoonMillis(2026, 12, 13)))
+
+        val singleDay = com.example.ui.viewmodel.CustomDateRange(start, start)
+        assertTrue(singleDay.contains(start))
+        assertEquals(DateUtils.formatArabicDate(start), singleDay.labelArabic())
+    }
 }

@@ -66,15 +66,18 @@ import com.example.data.local.SettingsStore
 import com.example.data.model.DarkModePref
 import com.example.notifications.NotificationHelper
 import com.example.ui.components.GroupEditorSheet
+import com.example.ui.components.HeroBreakdownSheet
 import com.example.ui.components.ObligationEditorSheet
 import com.example.ui.components.PaymentConfirmSheet
 import com.example.ui.components.QuickExpenseSheet
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.GroupDetailScreen
+import com.example.ui.screens.HistoryGroupDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PaymentHistoryScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.IltizamatiTheme
+import com.example.ui.viewmodel.HeroBreakdownType
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MonthlyObligationUi
 import kotlinx.coroutines.launch
@@ -185,6 +188,7 @@ private fun IltizamatiApp(
     var quickExpenseGroupId by remember { mutableStateOf<Long?>(null) }
 
     var paymentTarget by remember { mutableStateOf<PaymentSheetTarget?>(null) }
+    var heroBreakdownType by remember { mutableStateOf<HeroBreakdownType?>(null) }
 
     val openPayForMonthlyItem: (MonthlyObligationUi) -> Unit = { item ->
         paymentTarget = PaymentSheetTarget(
@@ -236,6 +240,8 @@ private fun IltizamatiApp(
                         onClick = {
                             if (tab == AppTab.HOME && currentTab == AppTab.HOME && state.selectedGroupId != null) {
                                 viewModel.closeGroup()
+                            } else if (tab == AppTab.HISTORY && currentTab == AppTab.HISTORY && state.selectedHistoryGroupKey != null) {
+                                viewModel.closeHistoryGroup()
                             }
                             currentTab = tab
                         },
@@ -262,13 +268,14 @@ private fun IltizamatiApp(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val activeKey = currentTab to state.selectedGroupId
+            val activeKey = Triple(currentTab, state.selectedGroupId, state.selectedHistoryGroupKey)
             AnimatedContent(
                 targetState = activeKey,
                 transitionSpec = { fadeIn(androidx.compose.animation.core.tween(120)) togetherWith fadeOut(androidx.compose.animation.core.tween(90)) },
                 label = "main_nav_transition"
-            ) { (tab, groupId) ->
+            ) { (tab, groupId, historyGroupKey) ->
                 val groupCard = groupId?.let { id -> state.groupCards.firstOrNull { it.group.id == id } }
+                val historyGroupCard = historyGroupKey?.let { key -> state.historyGroupCards.firstOrNull { it.key == key } }
                 when (tab) {
                     AppTab.HOME -> {
                         if (groupCard != null) {
@@ -338,6 +345,9 @@ private fun IltizamatiApp(
                                     quickExpenseGroupId = exp.groupId
                                     showQuickExpenseSheet = true
                                 },
+                                onHeroPillClick = { breakdownType ->
+                                    heroBreakdownType = breakdownType
+                                },
                                 onAddTemplates = {
                                     viewModel.addCommonTemplates()
                                     scope.launch {
@@ -349,37 +359,60 @@ private fun IltizamatiApp(
                     }
 
                     AppTab.HISTORY -> {
-                        PaymentHistoryScreen(
-                            state = state,
-                            onSearchChange = { viewModel.setHistorySearch(it) },
-                            onCategoryFilterChange = { viewModel.setHistoryCategoryFilter(it) },
-                            onPeriodFilterChange = { viewModel.setHistoryPeriodFilter(it) },
-                            onTypeFilterChange = { viewModel.setHistoryTypeFilter(it) },
-                            onEditPayment = { record ->
-                                if (record.isFlexible) {
-                                    editingFlexibleExpense = record
-                                    quickExpenseGroupId = record.groupId
-                                    showQuickExpenseSheet = true
-                                } else {
-                                    paymentTarget = PaymentSheetTarget(
-                                        title = record.obligationTitle,
-                                        obligationId = record.obligationId,
-                                        categoryKey = record.category,
-                                        expectedAmount = record.expectedAmount,
-                                        periodYear = record.periodYear,
-                                        periodMonth = record.periodMonth,
-                                        dueDateMillis = record.dueDateMillis,
-                                        existingPayment = record
-                                    )
-                                }
+                        val openHistoryPayment: (PaymentRecordEntity) -> Unit = { record ->
+                            if (record.isFlexible) {
+                                editingFlexibleExpense = record
+                                quickExpenseGroupId = record.groupId
+                                showQuickExpenseSheet = true
+                            } else {
+                                paymentTarget = PaymentSheetTarget(
+                                    title = record.obligationTitle,
+                                    obligationId = record.obligationId,
+                                    categoryKey = record.category,
+                                    expectedAmount = record.expectedAmount,
+                                    periodYear = record.periodYear,
+                                    periodMonth = record.periodMonth,
+                                    dueDateMillis = record.dueDateMillis,
+                                    existingPayment = record
+                                )
                             }
-                        )
+                        }
+                        if (historyGroupCard != null) {
+                            HistoryGroupDetailScreen(
+                                state = state,
+                                card = historyGroupCard,
+                                onBack = { viewModel.closeHistoryGroup() },
+                                onSearchChange = { viewModel.setHistorySearch(it) },
+                                onPeriodFilterChange = { viewModel.setHistoryPeriodFilter(it) },
+                                onCustomRangeSelected = { startMillis, endMillis ->
+                                    viewModel.setHistoryCustomRange(startMillis, endMillis)
+                                },
+                                onTypeFilterChange = { viewModel.setHistoryTypeFilter(it) },
+                                onEditPayment = openHistoryPayment
+                            )
+                        } else {
+                            PaymentHistoryScreen(
+                                state = state,
+                                onSearchChange = { viewModel.setHistorySearch(it) },
+                                onCategoryFilterChange = { viewModel.setHistoryCategoryFilter(it) },
+                                onPeriodFilterChange = { viewModel.setHistoryPeriodFilter(it) },
+                                onCustomRangeSelected = { startMillis, endMillis ->
+                                    viewModel.setHistoryCustomRange(startMillis, endMillis)
+                                },
+                                onTypeFilterChange = { viewModel.setHistoryTypeFilter(it) },
+                                onOpenGroup = { viewModel.openHistoryGroup(it) },
+                                onEditPayment = openHistoryPayment
+                            )
+                        }
                     }
 
                     AppTab.ANALYTICS -> {
                         AnalyticsScreen(
                             state = state,
-                            onPeriodChange = { viewModel.setAnalyticsPeriod(it) }
+                            onPeriodChange = { viewModel.setAnalyticsPeriod(it) },
+                            onCustomRangeSelected = { startMillis, endMillis ->
+                                viewModel.setAnalyticsCustomRange(startMillis, endMillis)
+                            }
                         )
                     }
 
@@ -531,6 +564,29 @@ private fun IltizamatiApp(
                     }
                 }
             } else null
+        )
+    }
+
+    heroBreakdownType?.let { type ->
+        HeroBreakdownSheet(
+            type = type,
+            cycleLabel = state.selectedCycleLabel,
+            monthlyItems = state.monthlyItems,
+            flexibleExpenses = state.allFlexibleMonth,
+            groups = state.groups,
+            currency = state.settings.currencySymbol,
+            onDismiss = { heroBreakdownType = null },
+            onPayObligation = openPayForMonthlyItem,
+            onEditObligation = { item ->
+                editingObligation = item.entity
+                preselectedGroupId = item.entity.groupId
+                showObligationSheet = true
+            },
+            onEditFlexibleExpense = { exp ->
+                editingFlexibleExpense = exp
+                quickExpenseGroupId = exp.groupId
+                showQuickExpenseSheet = true
+            }
         )
     }
 }

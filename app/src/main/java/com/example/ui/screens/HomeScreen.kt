@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +61,7 @@ import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusUpcoming
 import com.example.ui.viewmodel.AppUiState
 import com.example.ui.viewmodel.GroupCardUi
+import com.example.ui.viewmodel.HeroBreakdownType
 import com.example.ui.viewmodel.MonthlyObligationUi
 import com.example.util.DateUtils
 
@@ -78,6 +80,7 @@ fun HomeScreen(
     onPayObligation: (MonthlyObligationUi) -> Unit,
     onEditObligation: (MonthlyObligationUi) -> Unit,
     onEditFlexibleExpense: (com.example.data.local.PaymentRecordEntity) -> Unit,
+    onHeroPillClick: (HeroBreakdownType) -> Unit,
     onAddTemplates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -325,18 +328,24 @@ fun HomeScreen(
                             label = "مصاريف",
                             count = state.flexibleCountMonth,
                             dotColor = Color(0xFF7BC8E2),
+                            onClick = { onHeroPillClick(HeroBreakdownType.FLEXIBLE) },
+                            testTag = "hero_pill_flexible",
                             modifier = Modifier.weight(1f)
                         )
                         HeroMiniPill(
                             label = "قريباً",
                             count = state.dueSoonCountMonth,
                             dotColor = GoldLight,
+                            onClick = { onHeroPillClick(HeroBreakdownType.DUE_SOON) },
+                            testTag = "hero_pill_due_soon",
                             modifier = Modifier.weight(1f)
                         )
                         HeroMiniPill(
                             label = "متأخر",
                             count = state.overdueCountMonth,
                             dotColor = Color(0xFFFF8A8A),
+                            onClick = { onHeroPillClick(HeroBreakdownType.OVERDUE) },
+                            testTag = "hero_pill_overdue",
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -613,15 +622,20 @@ private fun HeroMiniPill(
     label: String,
     count: Int,
     dotColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier,
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag),
         shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.12f)
+        color = Color.White.copy(alpha = 0.14f)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -631,13 +645,20 @@ private fun HeroMiniPill(
                     .clip(CircleShape)
                     .background(dotColor)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = "$count $label",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = "عرض تفاصيل $label",
+                tint = Color.White.copy(alpha = 0.72f),
+                modifier = Modifier.size(14.dp)
             )
         }
     }

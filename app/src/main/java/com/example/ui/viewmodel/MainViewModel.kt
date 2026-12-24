@@ -29,20 +29,50 @@ import kotlin.math.max
 enum class AnalyticsPeriod(val titleAr: String, val monthsCount: Int?) {
     MONTHS_6("6 شهور", 6),
     MONTHS_12("سنة", 12),
-    ALL("الكل", null)
+    ALL("الكل", null),
+    CUSTOM("فترة مخصصة", null)
 }
 
 enum class HistoryPeriodFilter(val titleAr: String) {
     ALL("الكل"),
     THIS_MONTH("هذا الشهر"),
     LAST_3("آخر 3 شهور"),
-    LAST_6("آخر 6 شهور")
+    LAST_6("آخر 6 شهور"),
+    CUSTOM("فترة مخصصة")
 }
 
 enum class HistoryTypeFilter(val titleAr: String) {
     ALL("الكل"),
     SCHEDULED("مستحقات بموعد"),
     FLEXIBLE("مصاريف متكررة")
+}
+
+enum class HeroBreakdownType {
+    FLEXIBLE,
+    DUE_SOON,
+    OVERDUE
+}
+
+data class CustomDateRange(
+    val startMillis: Long,
+    val endMillis: Long
+) {
+    fun contains(millis: Long): Boolean {
+        val n = DateUtils.normalizeToNoon(millis)
+        val lo = minOf(startMillis, endMillis)
+        val hi = maxOf(startMillis, endMillis)
+        return n in lo..hi
+    }
+
+    fun labelArabic(): String {
+        val lo = minOf(startMillis, endMillis)
+        val hi = maxOf(startMillis, endMillis)
+        return if (DateUtils.daysDiff(lo, hi) == 0) {
+            DateUtils.formatArabicDate(lo)
+        } else {
+            "${DateUtils.formatArabicDateShort(lo)} – ${DateUtils.formatArabicDateShort(hi)}"
+        }
+    }
 }
 
 data class MonthlyObligationUi(
@@ -84,6 +114,19 @@ data class GroupCardUi(
         }
 }
 
+data class HistoryGroupCardUi(
+    val key: String,
+    val groupId: Long?,
+    val name: String,
+    val iconKey: String,
+    val colorValue: Long,
+    val payments: List<PaymentRecordEntity>,
+    val totalPaid: Double,
+    val scheduledCount: Int,
+    val flexibleCount: Int,
+    val onTimeRatePercent: Int?
+)
+
 data class MonthlyBarPoint(
     val yearMonth: YearMonthKey,
     val label: String,
@@ -117,6 +160,7 @@ data class InstallmentSummaryItem(
 
 data class AnalyticsSnapshot(
     val period: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6,
+    val customRangeLabel: String? = null,
     val totalPaid: Double = 0.0,
     val scheduledTotal: Double = 0.0,
     val flexibleTotal: Double = 0.0,
@@ -158,31 +202,42 @@ data class AppUiState(
     val flexibleCountMonth: Int = 0,
     val urgentHighlights: List<MonthlyObligationUi> = emptyList(),
     val recentFlexibleMonth: List<PaymentRecordEntity> = emptyList(),
+    val allFlexibleMonth: List<PaymentRecordEntity> = emptyList(),
     val allPayments: List<PaymentRecordEntity> = emptyList(),
     val filteredPayments: List<PaymentRecordEntity> = emptyList(),
     val historySearchQuery: String = "",
     val historyCategoryFilter: ObligationCategory? = null,
     val historyPeriodFilter: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val historyCustomRange: CustomDateRange? = null,
     val historyTypeFilter: HistoryTypeFilter = HistoryTypeFilter.ALL,
     val historyTotalPaid: Double = 0.0,
     val historyOnTimeRate: Int = 0,
     val historyScheduledCount: Int = 0,
+    val historyGroupCards: List<HistoryGroupCardUi> = emptyList(),
+    val selectedHistoryGroupKey: String? = null,
     val analytics: AnalyticsSnapshot = AnalyticsSnapshot(),
+    val analyticsCustomRange: CustomDateRange? = null,
     val settings: AppSettings = AppSettings(),
     val upcomingAlerts: List<ScheduledAlertPreview> = emptyList()
 ) {
     val selectedGroupCard: GroupCardUi?
         get() = selectedGroupId?.let { id -> groupCards.firstOrNull { it.group.id == id } }
+
+    val selectedHistoryGroupCard: HistoryGroupCardUi?
+        get() = selectedHistoryGroupKey?.let { key -> historyGroupCards.firstOrNull { it.key == key } }
 }
 
 private data class FilterState(
     val selectedMonthOverride: YearMonthKey? = null,
     val selectedGroupId: Long? = null,
+    val selectedHistoryGroupKey: String? = null,
     val historySearch: String = "",
     val historyCategory: ObligationCategory? = null,
     val historyPeriod: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val historyCustomRange: CustomDateRange? = null,
     val historyType: HistoryTypeFilter = HistoryTypeFilter.ALL,
-    val analyticsPeriod: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6
+    val analyticsPeriod: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6,
+    val analyticsCustomRange: CustomDateRange? = null
 )
 
 class MainViewModel(
@@ -236,6 +291,14 @@ class MainViewModel(
         filters.value = filters.value.copy(selectedGroupId = null)
     }
 
+    fun openHistoryGroup(groupKey: String) {
+        filters.value = filters.value.copy(selectedHistoryGroupKey = groupKey)
+    }
+
+    fun closeHistoryGroup() {
+        filters.value = filters.value.copy(selectedHistoryGroupKey = null)
+    }
+
     fun setHistorySearch(query: String) {
         filters.value = filters.value.copy(historySearch = query)
     }
@@ -248,12 +311,30 @@ class MainViewModel(
         filters.value = filters.value.copy(historyPeriod = period)
     }
 
+    fun setHistoryCustomRange(startMillis: Long, endMillis: Long) {
+        val lo = DateUtils.normalizeToNoon(minOf(startMillis, endMillis))
+        val hi = DateUtils.normalizeToNoon(maxOf(startMillis, endMillis))
+        filters.value = filters.value.copy(
+            historyPeriod = HistoryPeriodFilter.CUSTOM,
+            historyCustomRange = CustomDateRange(lo, hi)
+        )
+    }
+
     fun setHistoryTypeFilter(type: HistoryTypeFilter) {
         filters.value = filters.value.copy(historyType = type)
     }
 
     fun setAnalyticsPeriod(period: AnalyticsPeriod) {
         filters.value = filters.value.copy(analyticsPeriod = period)
+    }
+
+    fun setAnalyticsCustomRange(startMillis: Long, endMillis: Long) {
+        val lo = DateUtils.normalizeToNoon(minOf(startMillis, endMillis))
+        val hi = DateUtils.normalizeToNoon(maxOf(startMillis, endMillis))
+        filters.value = filters.value.copy(
+            analyticsPeriod = AnalyticsPeriod.CUSTOM,
+            analyticsCustomRange = CustomDateRange(lo, hi)
+        )
     }
 
     fun saveGroup(group: ObligationGroupEntity) {
@@ -264,8 +345,14 @@ class MainViewModel(
 
     fun deleteGroup(groupId: Long) {
         viewModelScope.launch {
-            if (filters.value.selectedGroupId == groupId) {
-                filters.value = filters.value.copy(selectedGroupId = null)
+            val current = filters.value
+            val nextSelectedGroup = if (current.selectedGroupId == groupId) null else current.selectedGroupId
+            val nextHistoryKey = if (current.selectedHistoryGroupKey == "group_$groupId") null else current.selectedHistoryGroupKey
+            if (nextSelectedGroup != current.selectedGroupId || nextHistoryKey != current.selectedHistoryGroupKey) {
+                filters.value = current.copy(
+                    selectedGroupId = nextSelectedGroup,
+                    selectedHistoryGroupKey = nextHistoryKey
+                )
             }
             repository.deleteGroup(groupId)
         }
@@ -493,6 +580,8 @@ class MainViewModel(
                 HistoryPeriodFilter.THIS_MONTH -> recordCycle == currentCycle
                 HistoryPeriodFilter.LAST_3 -> recordCycle >= currentCycle.plusMonths(-2)
                 HistoryPeriodFilter.LAST_6 -> recordCycle >= currentCycle.plusMonths(-5)
+                HistoryPeriodFilter.CUSTOM ->
+                    filter.historyCustomRange?.contains(record.paidDateMillis) ?: true
             }
             val searchOk = query.isEmpty() ||
                 record.obligationTitle.lowercase().contains(query) ||
@@ -508,10 +597,76 @@ class MainViewModel(
             ((historyOnTimeCount * 100.0) / scheduledFiltered.size).toInt()
         }
 
+        val obligationsById = obligations.associateBy { it.id }
+        val existingGroupIds = groups.map { it.id }.toSet()
+        val paymentsByGroupId = mutableMapOf<Long?, MutableList<PaymentRecordEntity>>()
+        filteredPayments.forEach { record ->
+            val resolvedId = record.groupId ?: record.obligationId?.let { obligationsById[it]?.groupId }
+            val bucketKey = if (resolvedId != null && resolvedId in existingGroupIds) resolvedId else null
+            paymentsByGroupId.getOrPut(bucketKey) { mutableListOf() }.add(record)
+        }
+
+        fun buildHistoryCard(
+            key: String,
+            groupId: Long?,
+            name: String,
+            iconKey: String,
+            colorValue: Long,
+            items: List<PaymentRecordEntity>
+        ): HistoryGroupCardUi {
+            val sorted = items.sortedByDescending { it.paidDateMillis }
+            val scheduled = sorted.filter { !it.isFlexible }
+            val onTimePct = if (scheduled.isEmpty()) null else {
+                val onTime = scheduled.count { DateUtils.daysDiff(it.dueDateMillis, it.paidDateMillis) <= 0 }
+                ((onTime * 100.0) / scheduled.size).toInt()
+            }
+            return HistoryGroupCardUi(
+                key = key,
+                groupId = groupId,
+                name = name,
+                iconKey = iconKey,
+                colorValue = colorValue,
+                payments = sorted,
+                totalPaid = sorted.sumOf { it.amountPaid },
+                scheduledCount = scheduled.size,
+                flexibleCount = sorted.size - scheduled.size,
+                onTimeRatePercent = onTimePct
+            )
+        }
+
+        val historyGroupCards = buildList {
+            groups.forEach { group ->
+                add(
+                    buildHistoryCard(
+                        key = "group_${group.id}",
+                        groupId = group.id,
+                        name = group.name,
+                        iconKey = group.iconKey,
+                        colorValue = group.colorValue,
+                        items = paymentsByGroupId[group.id].orEmpty()
+                    )
+                )
+            }
+            val unassigned = paymentsByGroupId[null].orEmpty()
+            if (unassigned.isNotEmpty()) {
+                add(
+                    buildHistoryCard(
+                        key = "unassigned",
+                        groupId = null,
+                        name = "بنود أخرى",
+                        iconKey = "wallet",
+                        colorValue = 0xFF607D8B,
+                        items = unassigned
+                    )
+                )
+            }
+        }
+
         val analytics = buildAnalytics(
             obligations = obligations,
             allPayments = payments,
             period = filter.analyticsPeriod,
+            customRange = filter.analyticsCustomRange,
             currentCycle = currentCycle,
             monthStartDay = monthStartDay
         )
@@ -539,16 +694,21 @@ class MainViewModel(
             flexibleCountMonth = flexiblePaymentsForSelectedMonth.size,
             urgentHighlights = urgentHighlights,
             recentFlexibleMonth = flexiblePaymentsForSelectedMonth.take(4),
+            allFlexibleMonth = flexiblePaymentsForSelectedMonth,
             allPayments = payments,
             filteredPayments = filteredPayments,
             historySearchQuery = filter.historySearch,
             historyCategoryFilter = filter.historyCategory,
             historyPeriodFilter = filter.historyPeriod,
+            historyCustomRange = filter.historyCustomRange,
             historyTypeFilter = filter.historyType,
             historyTotalPaid = historyTotalPaid,
             historyOnTimeRate = historyOnTimeRate,
             historyScheduledCount = scheduledFiltered.size,
+            historyGroupCards = historyGroupCards,
+            selectedHistoryGroupKey = filter.selectedHistoryGroupKey,
             analytics = analytics,
+            analyticsCustomRange = filter.analyticsCustomRange,
             settings = settings,
             upcomingAlerts = upcomingAlerts
         )
@@ -558,6 +718,7 @@ class MainViewModel(
         obligations: List<ObligationEntity>,
         allPayments: List<PaymentRecordEntity>,
         period: AnalyticsPeriod,
+        customRange: CustomDateRange?,
         currentCycle: YearMonthKey,
         monthStartDay: Int
     ): AnalyticsSnapshot {
@@ -573,6 +734,9 @@ class MainViewModel(
                 cycleOf(it) >= currentCycle.plusMonths(-11)
             }
             AnalyticsPeriod.ALL -> allPayments
+            AnalyticsPeriod.CUSTOM ->
+                if (customRange != null) allPayments.filter { customRange.contains(it.paidDateMillis) }
+                else allPayments
         }
 
         val totalPaid = scopedPayments.sumOf { it.amountPaid }
@@ -582,7 +746,10 @@ class MainViewModel(
         val flexibleTotal = flexiblePayments.sumOf { it.amountPaid }
 
         val distinctMonths = scopedPayments
-            .map { cycleOf(it) }
+            .map {
+                if (period == AnalyticsPeriod.CUSTOM) DateUtils.cycleKeyForDate(it.paidDateMillis, monthStartDay)
+                else cycleOf(it)
+            }
             .distinct()
         val monthlyAverage = if (distinctMonths.isEmpty()) 0.0 else totalPaid / distinctMonths.size
 
@@ -603,8 +770,21 @@ class MainViewModel(
                 val span = minYm.monthsBetween(currentCycle).coerceIn(0, 11)
                 (span downTo 0).map { currentCycle.plusMonths(-it) }
             }
+            AnalyticsPeriod.CUSTOM -> {
+                if (customRange != null) {
+                    val startCycle = DateUtils.cycleKeyForDate(customRange.startMillis, monthStartDay)
+                    val endCycle = DateUtils.cycleKeyForDate(customRange.endMillis, monthStartDay)
+                    val span = startCycle.monthsBetween(endCycle).coerceIn(0, 11)
+                    (span downTo 0).map { endCycle.plusMonths(-it) }
+                } else {
+                    (5 downTo 0).map { currentCycle.plusMonths(-it) }
+                }
+            }
         }
-        val paymentsByMonth = scopedPayments.groupBy { cycleOf(it) }
+        val paymentsByMonth = scopedPayments.groupBy {
+            if (period == AnalyticsPeriod.CUSTOM) DateUtils.cycleKeyForDate(it.paidDateMillis, monthStartDay)
+            else cycleOf(it)
+        }
         val monthlySeries = monthKeys.map { ym ->
             val list = paymentsByMonth[ym].orEmpty()
             val label = DateUtils.cycleRange(ym, monthStartDay, MonthCalcMode.CALENDAR).shortLabelArabic(monthStartDay)
@@ -689,6 +869,7 @@ class MainViewModel(
 
         return AnalyticsSnapshot(
             period = period,
+            customRangeLabel = if (period == AnalyticsPeriod.CUSTOM) customRange?.labelArabic() else null,
             totalPaid = totalPaid,
             scheduledTotal = scheduledTotal,
             flexibleTotal = flexibleTotal,
