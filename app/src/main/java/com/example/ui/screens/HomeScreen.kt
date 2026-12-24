@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.GroupIconOption
+import com.example.data.model.MonthCalcMode
 import com.example.ui.components.ObligationItemCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.GoldLight
@@ -90,7 +91,7 @@ fun HomeScreen(
         animationSpec = tween(durationMillis = 550),
         label = "home_progress"
     )
-    val isCurrentMonth = state.selectedMonth == DateUtils.currentYearMonth()
+    val isCurrentMonth = state.isCurrentCycle
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -104,16 +105,23 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Text(
                         text = "التزاماتي",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1
                     )
                     Text(
                         text = "رتّب التزاماتك داخل مفاتيح واضحة",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -124,19 +132,25 @@ fun HomeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
                     ) {
                         IconButton(onClick = onPrevMonth) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = "الشهر السابق",
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Text(
-                            text = state.selectedMonth.labelArabic(),
-                            style = MaterialTheme.typography.labelLarge,
+                            text = state.selectedCycleLabel,
+                            style = if (state.settings.monthStartDay > 1) {
+                                MaterialTheme.typography.labelMedium
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .clickable { if (!isCurrentMonth) onResetMonth() }
@@ -146,7 +160,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                 contentDescription = "الشهر التالي",
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -246,11 +260,29 @@ fun HomeScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "إجمالي التزامات ومصاريف الشهر",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.8f)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "إجمالي التزامات ومصاريف الشهر",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.8f)
+                                )
+                                if (state.settings.calcMode == MonthCalcMode.FIXED_30) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.White.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "ثابت 30 يوم",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GoldLight,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = DateUtils.formatCurrency(state.totalCombinedMonth, currency),
                                 style = MaterialTheme.typography.displayMedium,

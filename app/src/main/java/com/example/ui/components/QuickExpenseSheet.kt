@@ -65,6 +65,8 @@ fun QuickExpenseSheet(
     editingExpense: PaymentRecordEntity?,
     selectedMonth: YearMonthKey,
     currency: String,
+    isCurrentCycle: Boolean = true,
+    cycleStartMillis: Long = DateUtils.dateToNoonMillis(selectedMonth.year, selectedMonth.month, 1),
     onDismiss: () -> Unit,
     onSave: (PaymentRecordEntity) -> Unit,
     onDelete: ((Long) -> Unit)? = null
@@ -88,12 +90,12 @@ fun QuickExpenseSheet(
             } ?: ""
         )
     }
-    var paidDateMillis by remember(editingExpense, selectedMonth) {
+    var paidDateMillis by remember(editingExpense, selectedMonth, isCurrentCycle, cycleStartMillis) {
         mutableLongStateOf(
-            editingExpense?.paidDateMillis ?: run {
-                val nowYm = DateUtils.currentYearMonth()
-                if (selectedMonth == nowYm) DateUtils.todayNoonMillis()
-                else DateUtils.dateToNoonMillis(selectedMonth.year, selectedMonth.month, 1)
+            editingExpense?.paidDateMillis ?: if (isCurrentCycle) {
+                DateUtils.todayNoonMillis()
+            } else {
+                cycleStartMillis
             }
         )
     }

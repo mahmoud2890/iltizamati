@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.model.PaymentMethod
 import com.example.util.DateUtils
+import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +75,9 @@ fun PaymentConfirmSheet(
             else initial.toString()
         )
     }
+    var editableDueDateMillis by remember(existingPayment, dueDateMillis) {
+        mutableLongStateOf(existingPayment?.dueDateMillis ?: dueDateMillis)
+    }
     var paidDateMillis by remember(existingPayment) {
         mutableLongStateOf(existingPayment?.paidDateMillis ?: DateUtils.todayNoonMillis())
     }
@@ -82,11 +87,12 @@ fun PaymentConfirmSheet(
     var notes by remember(existingPayment) {
         mutableStateOf(existingPayment?.notes ?: "")
     }
+    var showDueDatePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val (punctLabel, punctDiff) = remember(dueDateMillis, paidDateMillis) {
-        DateUtils.punctualityLabel(dueDateMillis, paidDateMillis)
+    val (punctLabel, punctDiff) = remember(editableDueDateMillis, paidDateMillis) {
+        DateUtils.punctualityLabel(editableDueDateMillis, paidDateMillis)
     }
 
     ModalBottomSheet(
@@ -130,31 +136,52 @@ fun PaymentConfirmSheet(
                 }
             }
 
-            // Due Date vs Paid Date comparison card
+            // Due Date vs Paid Date comparison card with editable due date button
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "تاريخ الاستحقاق",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = DateUtils.formatArabicDate(dueDateMillis),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "تاريخ الاستحقاق",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = DateUtils.formatArabicDate(editableDueDateMillis),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        PunctualityPill(diffDays = punctDiff, label = punctLabel)
                     }
-                    PunctualityPill(diffDays = punctDiff, label = punctLabel)
+                    OutlinedButton(
+                        onClick = { showDueDatePicker = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("edit_payment_due_date_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "تعديل تاريخ الاستحقاق",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("تعديل تاريخ الاستحقاق (شهر قديم أو حالي)")
+                    }
                 }
             }
 
@@ -229,16 +256,19 @@ fun PaymentConfirmSheet(
                     if (paidVal == null || paidVal <= 0.0) {
                         errorMsg = "يرجى إدخال مبلغ صحيح"
                     } else {
+                        val dueCal = Calendar.getInstance().apply { timeInMillis = editableDueDateMillis }
                         val record = PaymentRecordEntity(
                             id = existingPayment?.id ?: 0L,
                             obligationId = existingPayment?.obligationId ?: obligationId,
+                            groupId = existingPayment?.groupId,
+                            entryType = existingPayment?.entryType ?: com.example.data.local.PaymentEntryType.SCHEDULED,
                             obligationTitle = title,
                             category = categoryKey,
                             amountPaid = paidVal,
                             expectedAmount = expectedAmount,
-                            periodYear = existingPayment?.periodYear ?: periodYear,
-                            periodMonth = existingPayment?.periodMonth ?: periodMonth,
-                            dueDateMillis = dueDateMillis,
+                            periodYear = dueCal.get(Calendar.YEAR),
+                            periodMonth = dueCal.get(Calendar.MONTH) + 1,
+                            dueDateMillis = editableDueDateMillis,
                             paidDateMillis = paidDateMillis,
                             paymentMethod = method.name,
                             notes = notes.trim(),
@@ -258,6 +288,32 @@ fun PaymentConfirmSheet(
                     style = MaterialTheme.typography.labelLarge
                 )
             }
+        }
+    }
+
+    if (showDueDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = editableDueDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDueDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let {
+                            editableDueDateMillis = DateUtils.normalizeToNoon(it)
+                        }
+                        showDueDatePicker = false
+                    }
+                ) {
+                    Text("اختيار")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDueDatePicker = false }) {
+                    Text("إلغاء")
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
         }
     }
 

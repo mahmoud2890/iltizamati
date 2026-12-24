@@ -192,8 +192,8 @@ private fun IltizamatiApp(
             obligationId = item.entity.id,
             categoryKey = item.entity.category,
             expectedAmount = item.entity.amount,
-            periodYear = state.selectedMonth.year,
-            periodMonth = state.selectedMonth.month,
+            periodYear = item.duePeriodYear,
+            periodMonth = item.duePeriodMonth,
             dueDateMillis = item.dueDateMillis,
             existingPayment = item.payment
         )
@@ -275,6 +275,7 @@ private fun IltizamatiApp(
                             GroupDetailScreen(
                                 card = groupCard,
                                 selectedMonth = state.selectedMonth,
+                                selectedCycleLabel = state.selectedCycleLabel,
                                 currency = state.settings.currencySymbol,
                                 onBack = { viewModel.closeGroup() },
                                 onEditGroup = {
@@ -407,7 +408,19 @@ private fun IltizamatiApp(
                                     snackbarHostState.showSnackbar("تم تحديث الدخل الشهري")
                                 }
                             },
-                            onSelectDarkMode = { viewModel.setDarkModePref(it) }
+                            onSelectDarkMode = { viewModel.setDarkModePref(it) },
+                            onSelectMonthStartDay = { day ->
+                                viewModel.setMonthStartDay(day)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("تم تعيين بداية الشهر المالي: يوم $day")
+                                }
+                            },
+                            onSelectMonthCalcMode = { mode ->
+                                viewModel.setMonthCalcMode(mode)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("تم التبديل إلى: ${mode.titleAr}")
+                                }
+                            }
                         )
                     }
                 }
@@ -445,6 +458,9 @@ private fun IltizamatiApp(
             editingObligation = editingObligation,
             selectedMonth = state.selectedMonth,
             currency = state.settings.currencySymbol,
+            monthCalcMode = state.settings.calcMode,
+            isCurrentCycle = state.isCurrentCycle,
+            cycleStartMillis = state.selectedCycleRange.startMillis,
             onDismiss = { showObligationSheet = false },
             onSave = { entity ->
                 viewModel.saveObligation(entity)
@@ -472,6 +488,8 @@ private fun IltizamatiApp(
             editingExpense = editingFlexibleExpense,
             selectedMonth = state.selectedMonth,
             currency = state.settings.currencySymbol,
+            isCurrentCycle = state.isCurrentCycle,
+            cycleStartMillis = state.selectedCycleRange.startMillis,
             onDismiss = { showQuickExpenseSheet = false },
             onSave = { record ->
                 viewModel.recordPayment(record)

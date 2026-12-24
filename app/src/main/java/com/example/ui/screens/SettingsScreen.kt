@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
@@ -30,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,11 +50,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DarkModePref
+import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
 import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.SectionHeader
@@ -67,10 +76,13 @@ fun SettingsScreen(
     onSelectCurrency: (String) -> Unit,
     onSaveMonthlyIncome: (Double) -> Unit,
     onSelectDarkMode: (String) -> Unit,
+    onSelectMonthStartDay: (Int) -> Unit,
+    onSelectMonthCalcMode: (MonthCalcMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings = state.settings
     var showTimePicker by remember { mutableStateOf(false) }
+    var showStartDayDialog by remember { mutableStateOf(false) }
     var incomeText by remember(settings.monthlyIncome) {
         mutableStateOf(
             if (settings.monthlyIncome <= 0.0) ""
@@ -153,6 +165,160 @@ fun SettingsScreen(
                             modifier = Modifier.height(42.dp)
                         ) {
                             Text("سماح")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Financial Month & Due Date Calculation Card
+        item {
+            val quickStartDays = listOf(1, 24, 25, 27, 28)
+            val currentCyclePreview = remember(settings.monthStartDay, settings.calcMode) {
+                DateUtils.cycleRange(
+                    DateUtils.currentCycleKey(settings.monthStartDay),
+                    settings.monthStartDay,
+                    settings.calcMode
+                ).labelArabic(settings.monthStartDay)
+            }
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "إعدادات الشهر المالي والاستحقاق",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "الدورة الحالية: $currentCyclePreview",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "يوم بداية الشهر المالي (يوم الراتب)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "تُحتسب مصاريف والتزامات الشهر بدايةً من هذا اليوم حتى اليوم الذي يسبقه في الشهر التالي",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            quickStartDays.forEach { day ->
+                                FilterChip(
+                                    selected = settings.monthStartDay == day,
+                                    onClick = { onSelectMonthStartDay(day) },
+                                    label = { Text("يوم $day") },
+                                    modifier = Modifier.testTag("month_start_day_$day")
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { showStartDayDialog = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pick_custom_start_day_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("اختيار يوم آخر (الحالي: يوم ${settings.monthStartDay})")
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "نظام حساب الشهر",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        MonthCalcMode.entries.forEach { mode ->
+                            val selected = settings.calcMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(
+                                        width = if (selected) 1.5.dp else 0.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable { onSelectMonthCalcMode(mode) }
+                                    .testTag("month_calc_mode_${mode.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = { onSelectMonthCalcMode(mode) }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = mode.titleAr,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = mode.subtitleAr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -423,6 +589,50 @@ fun SettingsScreen(
             },
             title = { Text("اختيار وقت التنبيه اليومي") },
             text = { TimePicker(state = pickerState) }
+        )
+    }
+
+    if (showStartDayDialog) {
+        AlertDialog(
+            onDismissRequest = { showStartDayDialog = false },
+            confirmButton = {
+                TextButton(onClick = { showStartDayDialog = false }) {
+                    Text("إغلاق")
+                }
+            },
+            title = { Text("اختر يوم بداية الشهر المالي") },
+            text = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    (1..31).forEach { day ->
+                        val selected = day == settings.monthStartDay
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .clickable {
+                                    onSelectMonthStartDay(day)
+                                    showStartDayDialog = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = day.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         )
     }
 }

@@ -19,23 +19,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +55,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ObligationEntity
 import com.example.data.local.ObligationGroupEntity
 import com.example.data.model.GroupIconOption
+import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
 import com.example.util.DateUtils
 import com.example.util.YearMonthKey
+import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +69,9 @@ fun ObligationEditorSheet(
     editingObligation: ObligationEntity?,
     selectedMonth: YearMonthKey,
     currency: String,
+    monthCalcMode: MonthCalcMode = MonthCalcMode.CALENDAR,
+    isCurrentCycle: Boolean = true,
+    cycleStartMillis: Long = DateUtils.dateToNoonMillis(selectedMonth.year, selectedMonth.month, 1),
     onDismiss: () -> Unit,
     onSave: (ObligationEntity) -> Unit,
     onDelete: ((Long) -> Unit)? = null
@@ -91,9 +101,18 @@ fun ObligationEditorSheet(
             } ?: ""
         )
     }
-    var dueDay by remember(editingObligation) {
-        mutableIntStateOf(editingObligation?.dueDayOfMonth ?: 1)
+    var selectedDueDateMillis by remember(editingObligation, selectedMonth, isCurrentCycle, cycleStartMillis) {
+        mutableLongStateOf(
+            editingObligation?.let {
+                DateUtils.dateToNoonMillis(it.startYear, it.startMonth, it.dueDayOfMonth)
+            } ?: if (isCurrentCycle) {
+                DateUtils.todayNoonMillis()
+            } else {
+                cycleStartMillis
+            }
+        )
     }
+    var showDatePicker by remember { mutableStateOf(false) }
     var totalMonthsText by remember(editingObligation) {
         mutableStateOf(editingObligation?.totalMonths?.toString() ?: "")
     }
@@ -266,39 +285,36 @@ fun ObligationEditorSheet(
                     .testTag("obligation_amount_input")
             )
 
-            // Due day picker row
+            // Due date picker matching QuickExpenseSheet calendar style
+            val pickedDay = remember(selectedDueDateMillis) {
+                Calendar.getInstance().apply { timeInMillis = selectedDueDateMillis }.get(Calendar.DAY_OF_MONTH)
+            }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "يوم الاستحقاق كل شهر: يوم $dueDay",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("obligation_due_date_button")
                 ) {
-                    items((1..31).toList()) { day ->
-                        val selected = day == dueDay
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                .clickable { dueDay = day },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = day.toString(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text("تاريخ الاستحقاق: ${DateUtils.formatArabicDate(selectedDueDateMillis)}")
                 }
+                Text(
+                    text = when (monthCalcMode) {
+                        MonthCalcMode.CALENDAR -> "يتكرر يوم $pickedDay من كل شهر ميلادي"
+                        MonthCalcMode.FIXED_30 -> "يتكرر كل 30 يوماً فعلياً بدءاً من هذا التاريخ"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
 
             // Extra fields for installments & savings circles
@@ -428,6 +444,10 @@ fun ObligationEditorSheet(
                         trimmedTitle.isEmpty() -> errorMsg = "يرجى كتابة اسم البند"
                         amountVal == null || amountVal <= 0.0 -> errorMsg = "يرجى إدخال مبلغ صحيح أكبر من صفر"
                         else -> {
+                            val cal = Calendar.getInstance().apply { timeInMillis = selectedDueDateMillis }
+                            val pickedYear = cal.get(Calendar.YEAR)
+                            val pickedMonth = cal.get(Calendar.MONTH) + 1
+                            val pickedDayVal = cal.get(Calendar.DAY_OF_MONTH)
                             val totalM = totalMonthsText.toIntOrNull()?.takeIf { it > 0 }
                             val payoutIdx = payoutMonthText.toIntOrNull()?.takeIf { it > 0 }
                             val payoutAmt = payoutAmountText.toDoubleOrNull()?.takeIf { it > 0.0 }
@@ -437,9 +457,9 @@ fun ObligationEditorSheet(
                                 title = trimmedTitle,
                                 amount = amountVal,
                                 category = category.name,
-                                dueDayOfMonth = dueDay,
-                                startYear = editingObligation?.startYear ?: selectedMonth.year,
-                                startMonth = editingObligation?.startMonth ?: selectedMonth.month,
+                                dueDayOfMonth = pickedDayVal,
+                                startYear = pickedYear,
+                                startMonth = pickedMonth,
                                 totalMonths = if (
                                     category == ObligationCategory.INSTALLMENT ||
                                     category == ObligationCategory.SAVINGS_CIRCLE
@@ -467,6 +487,32 @@ fun ObligationEditorSheet(
                     style = MaterialTheme.typography.labelLarge
                 )
             }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDueDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let {
+                            selectedDueDateMillis = DateUtils.normalizeToNoon(it)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("اختيار")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("إلغاء")
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
         }
     }
 }

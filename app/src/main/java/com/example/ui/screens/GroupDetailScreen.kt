@@ -57,6 +57,7 @@ import com.example.util.YearMonthKey
 fun GroupDetailScreen(
     card: GroupCardUi,
     selectedMonth: YearMonthKey,
+    selectedCycleLabel: String = selectedMonth.labelArabic(),
     currency: String,
     onBack: () -> Unit,
     onEditGroup: () -> Unit,
@@ -156,7 +157,7 @@ fun GroupDetailScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "إجمالي ${selectedMonth.labelArabic()}",
+                                text = "إجمالي $selectedCycleLabel",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.85f)
                             )

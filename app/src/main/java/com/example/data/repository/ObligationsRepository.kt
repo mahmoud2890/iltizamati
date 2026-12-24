@@ -8,6 +8,7 @@ import com.example.data.local.ObligationGroupEntity
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.local.SettingsStore
 import com.example.data.model.GroupIconOption
+import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
 import com.example.notifications.ReminderScheduler
 import com.example.util.DateUtils
@@ -116,7 +117,9 @@ class ObligationsRepository(
     suspend fun recordPayment(record: PaymentRecordEntity) {
         if (record.id == 0L) {
             val existing = if (!record.isFlexible && record.obligationId != null) {
-                paymentDao.findPayment(record.obligationId, record.periodYear, record.periodMonth)
+                paymentDao.findPayment(record.obligationId, record.periodYear, record.periodMonth)?.takeIf {
+                    kotlin.math.abs(DateUtils.daysDiff(it.dueDateMillis, record.dueDateMillis)) <= 1
+                }
             } else {
                 null
             }
@@ -242,6 +245,16 @@ class ObligationsRepository(
 
     suspend fun setDarkModePref(pref: String) {
         settingsStore.setDarkModePref(pref)
+    }
+
+    suspend fun setMonthStartDay(day: Int) {
+        settingsStore.setMonthStartDay(day)
+        syncAlarms()
+    }
+
+    suspend fun setMonthCalcMode(mode: MonthCalcMode) {
+        settingsStore.setMonthCalcMode(mode)
+        syncAlarms()
     }
 
     suspend fun syncAlarms() {

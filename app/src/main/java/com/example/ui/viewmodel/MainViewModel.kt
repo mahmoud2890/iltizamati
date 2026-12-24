@@ -8,10 +8,12 @@ import com.example.data.local.ObligationGroupEntity
 import com.example.data.local.PaymentEntryType
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.model.DueStatus
+import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
 import com.example.data.repository.ObligationsRepository
 import com.example.notifications.ReminderScheduler
 import com.example.notifications.ScheduledAlertPreview
+import com.example.util.CycleRange
 import com.example.util.DateUtils
 import com.example.util.YearMonthKey
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +55,9 @@ data class MonthlyObligationUi(
     val status: DueStatus,
     val planMonthNumber: Int?,
     val isPayoutMonth: Boolean,
-    val effectiveLeadDays: Int
+    val effectiveLeadDays: Int,
+    val duePeriodYear: Int,
+    val duePeriodMonth: Int
 )
 
 data class GroupCardUi(
@@ -133,7 +137,10 @@ data class AnalyticsSnapshot(
 )
 
 data class AppUiState(
-    val selectedMonth: YearMonthKey = DateUtils.currentYearMonth(),
+    val selectedMonth: YearMonthKey = DateUtils.currentCycleKey(1),
+    val selectedCycleRange: CycleRange = DateUtils.cycleRange(DateUtils.currentCycleKey(1), 1, MonthCalcMode.CALENDAR),
+    val selectedCycleLabel: String = DateUtils.currentCycleKey(1).labelArabic(),
+    val isCurrentCycle: Boolean = true,
     val groups: List<ObligationGroupEntity> = emptyList(),
     val groupCards: List<GroupCardUi> = emptyList(),
     val selectedGroupId: Long? = null,
@@ -169,7 +176,7 @@ data class AppUiState(
 }
 
 private data class FilterState(
-    val selectedMonth: YearMonthKey = DateUtils.currentYearMonth(),
+    val selectedMonthOverride: YearMonthKey? = null,
     val selectedGroupId: Long? = null,
     val historySearch: String = "",
     val historyCategory: ObligationCategory? = null,
@@ -208,15 +215,17 @@ class MainViewModel(
     }
 
     fun selectPreviousMonth() {
-        filters.value = filters.value.copy(selectedMonth = filters.value.selectedMonth.plusMonths(-1))
+        val base = filters.value.selectedMonthOverride ?: uiState.value.selectedMonth
+        filters.value = filters.value.copy(selectedMonthOverride = base.plusMonths(-1))
     }
 
     fun selectNextMonth() {
-        filters.value = filters.value.copy(selectedMonth = filters.value.selectedMonth.plusMonths(1))
+        val base = filters.value.selectedMonthOverride ?: uiState.value.selectedMonth
+        filters.value = filters.value.copy(selectedMonthOverride = base.plusMonths(1))
     }
 
     fun selectCurrentMonth() {
-        filters.value = filters.value.copy(selectedMonth = DateUtils.currentYearMonth())
+        filters.value = filters.value.copy(selectedMonthOverride = null)
     }
 
     fun openGroup(groupId: Long) {
@@ -334,6 +343,19 @@ class MainViewModel(
         }
     }
 
+    fun setMonthStartDay(day: Int) {
+        filters.value = filters.value.copy(selectedMonthOverride = null)
+        viewModelScope.launch {
+            repository.setMonthStartDay(day)
+        }
+    }
+
+    fun setMonthCalcMode(mode: MonthCalcMode) {
+        viewModelScope.launch {
+            repository.setMonthCalcMode(mode)
+        }
+    }
+
     private fun buildState(
         groups: List<ObligationGroupEntity>,
         obligations: List<ObligationEntity>,
@@ -342,42 +364,44 @@ class MainViewModel(
         filter: FilterState
     ): AppUiState {
         val todayNoon = DateUtils.todayNoonMillis()
-        val selectedYm = filter.selectedMonth
-        val currentYm = DateUtils.currentYearMonth()
+        val monthStartDay = settings.monthStartDay
+        val calcMode = settings.calcMode
+        val currentCycle = DateUtils.currentCycleKey(monthStartDay)
+        val selectedYm = filter.selectedMonthOverride ?: currentCycle
+        val cycleRange = DateUtils.cycleRange(selectedYm, monthStartDay, calcMode)
         val groupMap = groups.associateBy { it.id }
 
-        val scheduledPaymentsForSelectedMonth = payments
-            .filter {
-                !it.isFlexible &&
-                    it.periodYear == selectedYm.year &&
-                    it.periodMonth == selectedYm.month &&
-                    it.obligationId != null
-            }
-            .associateBy { it.obligationId!! }
+        val scheduledPaymentsByOblId = payments
+            .filter { !it.isFlexible && it.obligationId != null }
+            .groupBy { it.obligationId!! }
 
         val flexiblePaymentsForSelectedMonth = payments
             .filter {
-                it.isFlexible &&
-                    it.periodYear == selectedYm.year &&
-                    it.periodMonth == selectedYm.month
+                it.isFlexible && cycleRange.contains(it.paidDateMillis)
             }
             .sortedByDescending { it.paidDateMillis }
 
         val monthlyItems = obligations.mapNotNull { obligation ->
-            val startYm = YearMonthKey(obligation.startYear, obligation.startMonth)
-            if (!ReminderScheduler.isObligationActiveInPeriod(obligation, startYm, selectedYm)) {
-                return@mapNotNull null
-            }
-            val planMonthNumber = obligation.totalMonths?.let {
-                startYm.monthsBetween(selectedYm) + 1
-            }
-            val dueMillis = DateUtils.dateToNoonMillis(
-                selectedYm.year,
-                selectedYm.month,
-                obligation.dueDayOfMonth
-            )
+            val occ = DateUtils.dueOccurrenceInRange(
+                startYear = obligation.startYear,
+                startMonth = obligation.startMonth,
+                dueDayOfMonth = obligation.dueDayOfMonth,
+                totalMonths = obligation.totalMonths,
+                range = cycleRange,
+                mode = calcMode
+            ) ?: return@mapNotNull null
+
+            val planMonthNumber = obligation.totalMonths?.let { occ.index + 1 }
+            val dueMillis = occ.dueDateMillis
             val daysUntil = DateUtils.daysDiff(todayNoon, dueMillis)
-            val payment = scheduledPaymentsForSelectedMonth[obligation.id]
+            val payment = scheduledPaymentsByOblId[obligation.id].orEmpty().firstOrNull { p ->
+                val sameDate = kotlin.math.abs(DateUtils.daysDiff(p.dueDateMillis, dueMillis)) <= 1
+                if (calcMode == MonthCalcMode.FIXED_30) {
+                    sameDate
+                } else {
+                    sameDate || (p.periodYear == occ.periodYear && p.periodMonth == occ.periodMonth)
+                }
+            }
             val maxLead = obligation.customLeadDays ?: settings.reminderLeadDays.maxOrNull() ?: 3
 
             val status = when {
@@ -401,7 +425,9 @@ class MainViewModel(
                 status = status,
                 planMonthNumber = planMonthNumber,
                 isPayoutMonth = isPayout,
-                effectiveLeadDays = maxLead
+                effectiveLeadDays = maxLead,
+                duePeriodYear = occ.periodYear,
+                duePeriodMonth = occ.periodMonth
             )
         }.sortedWith(
             compareBy<MonthlyObligationUi> {
@@ -463,14 +489,16 @@ class MainViewModel(
             }
             val catOk = filter.historyCategory == null ||
                 ObligationCategory.fromKey(record.category) == filter.historyCategory
+            val recordCycle = if (record.isFlexible) {
+                DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
+            } else {
+                DateUtils.cycleKeyForDate(record.dueDateMillis, monthStartDay)
+            }
             val periodOk = when (filter.historyPeriod) {
                 HistoryPeriodFilter.ALL -> true
-                HistoryPeriodFilter.THIS_MONTH ->
-                    record.periodYear == currentYm.year && record.periodMonth == currentYm.month
-                HistoryPeriodFilter.LAST_3 ->
-                    YearMonthKey(record.periodYear, record.periodMonth) >= currentYm.plusMonths(-2)
-                HistoryPeriodFilter.LAST_6 ->
-                    YearMonthKey(record.periodYear, record.periodMonth) >= currentYm.plusMonths(-5)
+                HistoryPeriodFilter.THIS_MONTH -> recordCycle == currentCycle
+                HistoryPeriodFilter.LAST_3 -> recordCycle >= currentCycle.plusMonths(-2)
+                HistoryPeriodFilter.LAST_6 -> recordCycle >= currentCycle.plusMonths(-5)
             }
             val searchOk = query.isEmpty() ||
                 record.obligationTitle.lowercase().contains(query) ||
@@ -486,11 +514,21 @@ class MainViewModel(
             ((historyOnTimeCount * 100.0) / scheduledFiltered.size).toInt()
         }
 
-        val analytics = buildAnalytics(obligations, payments, filter.analyticsPeriod, currentYm)
+        val analytics = buildAnalytics(
+            obligations = obligations,
+            allPayments = payments,
+            period = filter.analyticsPeriod,
+            currentCycle = currentCycle,
+            monthStartDay = monthStartDay,
+            calcMode = calcMode
+        )
         val upcomingAlerts = ReminderScheduler.computeUpcomingAlerts(obligations, payments, settings)
 
         return AppUiState(
             selectedMonth = selectedYm,
+            selectedCycleRange = cycleRange,
+            selectedCycleLabel = cycleRange.labelArabic(monthStartDay),
+            isCurrentCycle = selectedYm == currentCycle,
             groups = groups,
             groupCards = groupCards,
             selectedGroupId = filter.selectedGroupId,
@@ -527,14 +565,20 @@ class MainViewModel(
         obligations: List<ObligationEntity>,
         allPayments: List<PaymentRecordEntity>,
         period: AnalyticsPeriod,
-        currentYm: YearMonthKey
+        currentCycle: YearMonthKey,
+        monthStartDay: Int,
+        calcMode: MonthCalcMode
     ): AnalyticsSnapshot {
+        fun cycleOf(record: PaymentRecordEntity): YearMonthKey =
+            if (record.isFlexible) DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
+            else DateUtils.cycleKeyForDate(record.dueDateMillis, monthStartDay)
+
         val scopedPayments = when (period) {
             AnalyticsPeriod.MONTHS_6 -> allPayments.filter {
-                YearMonthKey(it.periodYear, it.periodMonth) >= currentYm.plusMonths(-5)
+                cycleOf(it) >= currentCycle.plusMonths(-5)
             }
             AnalyticsPeriod.MONTHS_12 -> allPayments.filter {
-                YearMonthKey(it.periodYear, it.periodMonth) >= currentYm.plusMonths(-11)
+                cycleOf(it) >= currentCycle.plusMonths(-11)
             }
             AnalyticsPeriod.ALL -> allPayments
         }
@@ -546,7 +590,7 @@ class MainViewModel(
         val flexibleTotal = flexiblePayments.sumOf { it.amountPaid }
 
         val distinctMonths = scopedPayments
-            .map { YearMonthKey(it.periodYear, it.periodMonth) }
+            .map { cycleOf(it) }
             .distinct()
         val monthlyAverage = if (distinctMonths.isEmpty()) 0.0 else totalPaid / distinctMonths.size
 
@@ -558,22 +602,23 @@ class MainViewModel(
         val avgDelay = if (diffs.isEmpty()) 0.0 else diffs.average()
 
         val monthKeys: List<YearMonthKey> = when (period) {
-            AnalyticsPeriod.MONTHS_6 -> (5 downTo 0).map { currentYm.plusMonths(-it) }
-            AnalyticsPeriod.MONTHS_12 -> (11 downTo 0).map { currentYm.plusMonths(-it) }
+            AnalyticsPeriod.MONTHS_6 -> (5 downTo 0).map { currentCycle.plusMonths(-it) }
+            AnalyticsPeriod.MONTHS_12 -> (11 downTo 0).map { currentCycle.plusMonths(-it) }
             AnalyticsPeriod.ALL -> {
                 val minYm = scopedPayments
-                    .minOfOrNull { YearMonthKey(it.periodYear, it.periodMonth) }
-                    ?: currentYm
-                val span = minYm.monthsBetween(currentYm).coerceIn(0, 11)
-                (span downTo 0).map { currentYm.plusMonths(-it) }
+                    .minOfOrNull { cycleOf(it) }
+                    ?: currentCycle
+                val span = minYm.monthsBetween(currentCycle).coerceIn(0, 11)
+                (span downTo 0).map { currentCycle.plusMonths(-it) }
             }
         }
-        val paymentsByMonth = scopedPayments.groupBy { YearMonthKey(it.periodYear, it.periodMonth) }
+        val paymentsByMonth = scopedPayments.groupBy { cycleOf(it) }
         val monthlySeries = monthKeys.map { ym ->
             val list = paymentsByMonth[ym].orEmpty()
+            val label = DateUtils.cycleRange(ym, monthStartDay, calcMode).shortLabelArabic(monthStartDay)
             MonthlyBarPoint(
                 yearMonth = ym,
-                label = ym.shortLabelArabic(),
+                label = label,
                 totalPaid = list.sumOf { it.amountPaid },
                 paymentCount = list.size
             )

@@ -33,34 +33,45 @@ object ReminderScheduler {
     ): List<ScheduledAlertPreview> {
         if (!settings.notificationsEnabled) return emptyList()
 
-        val paidKeys = payments.mapNotNull { record ->
-            record.obligationId?.let { "$it-${record.periodYear}-${record.periodMonth}" }
-        }.toSet()
+        val scheduledPaymentsByOblId = payments
+            .filter { !it.isFlexible && it.obligationId != null }
+            .groupBy { it.obligationId!! }
 
-        val currentYm = DateUtils.currentYearMonth()
-        val periods = listOf(currentYm, currentYm.plusMonths(1), currentYm.plusMonths(2))
+        val fromMillis = DateUtils.addDaysNoon(DateUtils.todayNoonMillis(), -1)
+        val toMillis = DateUtils.addDaysNoon(DateUtils.todayNoonMillis(), 95)
+        val calcMode = settings.calcMode
         val alerts = mutableListOf<ScheduledAlertPreview>()
 
         obligations.filter { it.isActive && it.reminderEnabled }.forEach { obligation ->
-            val startYm = YearMonthKey(obligation.startYear, obligation.startMonth)
             val leads = obligation.customLeadDays?.let { setOf(it) } ?: settings.reminderLeadDays
+            val occs = DateUtils.upcomingOccurrences(
+                startYear = obligation.startYear,
+                startMonth = obligation.startMonth,
+                dueDayOfMonth = obligation.dueDayOfMonth,
+                totalMonths = obligation.totalMonths,
+                fromMillis = fromMillis,
+                toMillis = toMillis,
+                mode = calcMode
+            )
+            val oblPayments = scheduledPaymentsByOblId[obligation.id].orEmpty()
 
-            periods.forEach { period ->
-                if (!isObligationActiveInPeriod(obligation, startYm, period)) return@forEach
-                val paidKey = "${obligation.id}-${period.year}-${period.month}"
-                if (paidKeys.contains(paidKey)) return@forEach
+            occs.forEach { occ ->
+                val isPaid = oblPayments.any { p ->
+                    val sameDate = kotlin.math.abs(DateUtils.daysDiff(p.dueDateMillis, occ.dueDateMillis)) <= 1
+                    if (calcMode == com.example.data.model.MonthCalcMode.FIXED_30) {
+                        sameDate
+                    } else {
+                        sameDate || (p.periodYear == occ.periodYear && p.periodMonth == occ.periodMonth)
+                    }
+                }
+                if (isPaid) return@forEach
 
-                val dueDateMillis = DateUtils.dateToNoonMillis(
-                    period.year,
-                    period.month,
-                    obligation.dueDayOfMonth
-                )
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = occ.dueDateMillis }
+                val occDay = cal.get(java.util.Calendar.DAY_OF_MONTH)
 
                 leads.forEach { leadDays ->
-                    val triggerMillis = DateUtils.reminderTriggerMillis(
-                        year = period.year,
-                        month1To12 = period.month,
-                        dueDay = obligation.dueDayOfMonth,
+                    val triggerMillis = DateUtils.reminderTriggerMillisForDate(
+                        dueDateMillis = occ.dueDateMillis,
                         leadDays = leadDays,
                         hourOfDay = settings.reminderHour,
                         minute = settings.reminderMinute
@@ -68,8 +79,9 @@ object ReminderScheduler {
                     if (triggerMillis > nowMillis + 15_000L) {
                         val requestCode = buildRequestCode(
                             obligationId = obligation.id,
-                            year = period.year,
-                            month = period.month,
+                            year = occ.periodYear,
+                            month = occ.periodMonth,
+                            day = occDay,
                             leadDays = leadDays
                         )
                         alerts.add(
@@ -80,7 +92,7 @@ object ReminderScheduler {
                                 categoryKey = obligation.category,
                                 amount = obligation.amount,
                                 triggerAtMillis = triggerMillis,
-                                dueDateMillis = dueDateMillis,
+                                dueDateMillis = occ.dueDateMillis,
                                 leadDays = leadDays
                             )
                         )
@@ -216,9 +228,10 @@ object ReminderScheduler {
         obligationId: Long,
         year: Int,
         month: Int,
+        day: Int,
         leadDays: Int
     ): Int {
-        val key = "$obligationId-$year-$month-$leadDays"
+        val key = "$obligationId-$year-$month-$day-$leadDays"
         return (key.hashCode() and 0x0FFFFFFF) + 1000
     }
 }
