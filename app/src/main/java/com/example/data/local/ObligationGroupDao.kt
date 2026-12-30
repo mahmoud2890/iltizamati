@@ -29,4 +29,7 @@ interface ObligationGroupDao {
 
     @Query("DELETE FROM obligation_groups WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM obligation_groups")
+    suspend fun deleteAll()
 }

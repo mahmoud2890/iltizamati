@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -37,8 +38,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,9 +67,13 @@ import com.example.data.local.ObligationGroupEntity
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.local.SettingsStore
 import com.example.data.model.DarkModePref
+import com.example.data.repository.GroupDeletionPreview
+import com.example.data.repository.UndoDeleteSnapshot
 import com.example.notifications.NotificationHelper
+import com.example.ui.components.DeleteGroupConfirmDialog
 import com.example.ui.components.GroupEditorSheet
 import com.example.ui.components.HeroBreakdownSheet
+import com.example.ui.components.ImportBackupConfirmDialog
 import com.example.ui.components.ObligationEditorSheet
 import com.example.ui.components.PaymentConfirmSheet
 import com.example.ui.components.QuickExpenseSheet
@@ -80,7 +87,11 @@ import com.example.ui.theme.IltizamatiTheme
 import com.example.ui.viewmodel.HeroBreakdownType
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MonthlyObligationUi
+import com.example.util.BackupManager
+import com.example.util.BackupPayload
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AppTab(
     val label: String,
@@ -189,6 +200,103 @@ private fun IltizamatiApp(
 
     var paymentTarget by remember { mutableStateOf<PaymentSheetTarget?>(null) }
     var heroBreakdownType by remember { mutableStateOf<HeroBreakdownType?>(null) }
+    var pendingGroupDeletePreview by remember { mutableStateOf<GroupDeletionPreview?>(null) }
+    var pendingImportPayload by remember { mutableStateOf<BackupPayload?>(null) }
+
+    val showUndoSnackbar: (UndoDeleteSnapshot) -> Unit = { snapshot ->
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = snapshot.messageAr,
+                actionLabel = "تراجع",
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undoDelete(snapshot) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("تم التراجع واستعادة البيانات بنجاح")
+                    }
+                }
+            }
+        }
+    }
+
+    val saveBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackupCsv { csv ->
+                scope.launch {
+                    val savedOk = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.write(csv.toByteArray(Charsets.UTF_8))
+                                stream.flush()
+                            } ?: error("تعذر فتح ملف الحفظ")
+                        }
+                    }
+                    snackbarHostState.showSnackbar(
+                        if (savedOk.isSuccess) "تم حفظ النسخة الاحتياطية بنجاح"
+                        else "تعذر حفظ الملف: ${savedOk.exceptionOrNull()?.localizedMessage ?: "خطأ غير متوقع"}"
+                    )
+                }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val parsed = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val content = context.contentResolver.openInputStream(uri)?.use { stream ->
+                            stream.bufferedReader(Charsets.UTF_8).readText()
+                        } ?: error("تعذر قراءة الملف")
+                        BackupManager.parseCsv(content).getOrThrow()
+                    }
+                }
+                parsed.onSuccess { payload ->
+                    pendingImportPayload = payload
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar(
+                        "تعذر استيراد الملف: ${err.localizedMessage ?: "تنسيق غير صالح"}"
+                    )
+                }
+            }
+        }
+    }
+
+    val shareBackupAction: () -> Unit = {
+        viewModel.exportBackupCsv { csv ->
+            scope.launch {
+                val uriResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        BackupManager.writeTempBackupForSharing(context, csv)
+                    }
+                }
+                uriResult.onSuccess { uri ->
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "نسخة احتياطية - تطبيق التزاماتي")
+                        putExtra(Intent.EXTRA_TEXT, "ملف النسخة الاحتياطية لبيانات تطبيق التزاماتي (متوافق مع Excel).")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching {
+                        context.startActivity(
+                            Intent.createChooser(shareIntent, "مشاركة النسخة الاحتياطية عبر...")
+                        )
+                    }.onFailure {
+                        snackbarHostState.showSnackbar("لا يوجد تطبيق متاح للمشاركة حالياً")
+                    }
+                }.onFailure {
+                    snackbarHostState.showSnackbar("تعذر تجهيز ملف النسخة الاحتياطية للمشاركة")
+                }
+            }
+        }
+    }
 
     val openPayForMonthlyItem: (MonthlyObligationUi) -> Unit = { item ->
         paymentTarget = PaymentSheetTarget(
@@ -447,6 +555,21 @@ private fun IltizamatiApp(
                                 scope.launch {
                                     snackbarHostState.showSnackbar("تم تعيين بداية الشهر المالي: يوم $day")
                                 }
+                            },
+                            onExportSaveToDevice = {
+                                saveBackupLauncher.launch(BackupManager.defaultFileName())
+                            },
+                            onExportShare = shareBackupAction,
+                            onImportBackup = {
+                                importBackupLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "application/vnd.ms-excel",
+                                        "text/plain",
+                                        "*/*"
+                                    )
+                                )
                             }
                         )
                     }
@@ -468,10 +591,11 @@ private fun IltizamatiApp(
             },
             onDelete = if (editingGroup != null && state.groups.size > 1) {
                 { id ->
-                    viewModel.deleteGroup(id)
                     showGroupSheet = false
-                    scope.launch {
-                        snackbarHostState.showSnackbar("تم حذف المفتاح")
+                    viewModel.getGroupDeletionPreview(id) { preview ->
+                        if (preview != null) {
+                            pendingGroupDeletePreview = preview
+                        }
                     }
                 }
             } else null
@@ -497,10 +621,9 @@ private fun IltizamatiApp(
             },
             onDelete = if (editingObligation != null) {
                 { id ->
-                    viewModel.deleteObligation(id)
                     showObligationSheet = false
-                    scope.launch {
-                        snackbarHostState.showSnackbar("تم حذف البند")
+                    viewModel.deleteObligation(id) { snapshot ->
+                        showUndoSnackbar(snapshot)
                     }
                 }
             } else null
@@ -526,10 +649,9 @@ private fun IltizamatiApp(
             },
             onDelete = if (editingFlexibleExpense != null) {
                 { id ->
-                    viewModel.deletePayment(id)
                     showQuickExpenseSheet = false
-                    scope.launch {
-                        snackbarHostState.showSnackbar("تم حذف المصروف")
+                    viewModel.deletePayment(id) { snapshot ->
+                        showUndoSnackbar(snapshot)
                     }
                 }
             } else null
@@ -557,13 +679,45 @@ private fun IltizamatiApp(
             },
             onDelete = if (target.existingPayment != null) {
                 { id ->
-                    viewModel.deletePayment(id)
                     paymentTarget = null
-                    scope.launch {
-                        snackbarHostState.showSnackbar("تم حذف سجل الدفع")
+                    viewModel.deletePayment(id) { snapshot ->
+                        showUndoSnackbar(snapshot)
                     }
                 }
             } else null
+        )
+    }
+
+    pendingGroupDeletePreview?.let { preview ->
+        DeleteGroupConfirmDialog(
+            preview = preview,
+            currency = state.settings.currencySymbol,
+            onDismiss = { pendingGroupDeletePreview = null },
+            onConfirm = { keepPayments ->
+                pendingGroupDeletePreview = null
+                viewModel.deleteGroup(preview.group.id, keepPayments = keepPayments) { snapshot ->
+                    showUndoSnackbar(snapshot)
+                }
+            }
+        )
+    }
+
+    pendingImportPayload?.let { payload ->
+        ImportBackupConfirmDialog(
+            payload = payload,
+            currency = state.settings.currencySymbol,
+            onDismiss = { pendingImportPayload = null },
+            onConfirm = { replaceExisting ->
+                pendingImportPayload = null
+                viewModel.restoreBackup(payload, replaceExisting = replaceExisting) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (replaceExisting) "تمت استعادة النسخة الاحتياطية بنجاح"
+                            else "تم دمج بيانات النسخة الاحتياطية بنجاح"
+                        )
+                    }
+                }
+            }
         )
     }
 

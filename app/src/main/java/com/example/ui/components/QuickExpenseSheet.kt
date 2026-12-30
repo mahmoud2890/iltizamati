@@ -104,6 +104,7 @@ fun QuickExpenseSheet(
     }
     var notes by remember(editingExpense) { mutableStateOf(editingExpense?.notes ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val quickPresets = listOf(
@@ -146,7 +147,7 @@ fun QuickExpenseSheet(
                     )
                 }
                 if (editingExpense != null && onDelete != null) {
-                    IconButton(onClick = { onDelete(editingExpense.id) }) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "حذف المصروف",
@@ -356,5 +357,18 @@ fun QuickExpenseSheet(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+
+    if (showDeleteConfirm && editingExpense != null && onDelete != null) {
+        SimpleDeleteConfirmDialog(
+            title = "حذف المصروف؟",
+            message = "هل أنت متأكد من حذف مصروف \"${editingExpense.obligationTitle}\" بقيمة ${DateUtils.formatCurrency(editingExpense.amountPaid, currency)}؟",
+            confirmLabel = "تأكيد الحذف",
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                showDeleteConfirm = false
+                onDelete(editingExpense.id)
+            }
+        )
     }
 }

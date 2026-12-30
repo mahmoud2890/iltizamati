@@ -12,6 +12,9 @@ interface PaymentRecordDao {
     @Query("SELECT * FROM payment_records ORDER BY paidDateMillis DESC, id DESC")
     fun observeAllPayments(): Flow<List<PaymentRecordEntity>>
 
+    @Query("SELECT * FROM payment_records ORDER BY paidDateMillis DESC, id DESC")
+    suspend fun getAllPaymentsOnce(): List<PaymentRecordEntity>
+
     @Query("SELECT * FROM payment_records WHERE periodYear = :year AND periodMonth = :month")
     suspend fun getPaymentsForPeriod(year: Int, month: Int): List<PaymentRecordEntity>
 
@@ -24,11 +27,17 @@ interface PaymentRecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: PaymentRecordEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(records: List<PaymentRecordEntity>)
+
     @Update
     suspend fun update(record: PaymentRecordEntity)
 
     @Query("DELETE FROM payment_records WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM payment_records")
+    suspend fun deleteAll()
 
     @Query(
         "DELETE FROM payment_records WHERE obligationId = :obligationId " +

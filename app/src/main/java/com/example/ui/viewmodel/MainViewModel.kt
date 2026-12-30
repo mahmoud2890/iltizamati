@@ -10,9 +10,12 @@ import com.example.data.local.PaymentRecordEntity
 import com.example.data.model.DueStatus
 import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
+import com.example.data.repository.GroupDeletionPreview
 import com.example.data.repository.ObligationsRepository
+import com.example.data.repository.UndoDeleteSnapshot
 import com.example.notifications.ReminderScheduler
 import com.example.notifications.ScheduledAlertPreview
+import com.example.util.BackupPayload
 import com.example.util.CycleRange
 import com.example.util.DateUtils
 import com.example.util.YearMonthKey
@@ -343,7 +346,18 @@ class MainViewModel(
         }
     }
 
-    fun deleteGroup(groupId: Long) {
+    fun getGroupDeletionPreview(groupId: Long, onLoaded: (GroupDeletionPreview?) -> Unit) {
+        viewModelScope.launch {
+            val preview = repository.getGroupDeletionPreview(groupId)
+            onLoaded(preview)
+        }
+    }
+
+    fun deleteGroup(
+        groupId: Long,
+        keepPayments: Boolean = true,
+        onDeleted: ((UndoDeleteSnapshot.GroupSnapshot) -> Unit)? = null
+    ) {
         viewModelScope.launch {
             val current = filters.value
             val nextSelectedGroup = if (current.selectedGroupId == groupId) null else current.selectedGroupId
@@ -354,7 +368,10 @@ class MainViewModel(
                     selectedHistoryGroupKey = nextHistoryKey
                 )
             }
-            repository.deleteGroup(groupId)
+            val snapshot = repository.deleteGroupWithSnapshot(groupId, keepPayments = keepPayments)
+            if (snapshot != null) {
+                onDeleted?.invoke(snapshot)
+            }
         }
     }
 
@@ -364,9 +381,15 @@ class MainViewModel(
         }
     }
 
-    fun deleteObligation(id: Long) {
+    fun deleteObligation(
+        id: Long,
+        onDeleted: ((UndoDeleteSnapshot.ObligationSnapshot) -> Unit)? = null
+    ) {
         viewModelScope.launch {
-            repository.deleteObligation(id)
+            val snapshot = repository.deleteObligationWithSnapshot(id)
+            if (snapshot != null) {
+                onDeleted?.invoke(snapshot)
+            }
         }
     }
 
@@ -376,9 +399,46 @@ class MainViewModel(
         }
     }
 
-    fun deletePayment(id: Long) {
+    fun deletePayment(
+        id: Long,
+        onDeleted: ((UndoDeleteSnapshot.PaymentSnapshot) -> Unit)? = null
+    ) {
         viewModelScope.launch {
-            repository.deletePayment(id)
+            val snapshot = repository.deletePaymentWithSnapshot(id)
+            if (snapshot != null) {
+                onDeleted?.invoke(snapshot)
+            }
+        }
+    }
+
+    fun undoDelete(snapshot: UndoDeleteSnapshot, onRestored: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repository.restoreDeletedSnapshot(snapshot)
+            onRestored?.invoke()
+        }
+    }
+
+    fun exportBackupCsv(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val csv = repository.exportBackupCsv()
+            onReady(csv)
+        }
+    }
+
+    fun restoreBackup(
+        payload: BackupPayload,
+        replaceExisting: Boolean,
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            if (replaceExisting) {
+                filters.value = filters.value.copy(
+                    selectedGroupId = null,
+                    selectedHistoryGroupKey = null
+                )
+            }
+            repository.restoreBackup(payload, replaceExisting = replaceExisting)
+            onComplete()
         }
     }
 

@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppSettings
 import com.example.data.local.ObligationEntity
@@ -10,9 +11,61 @@ import com.example.data.local.SettingsStore
 import com.example.data.model.GroupIconOption
 import com.example.data.model.ObligationCategory
 import com.example.notifications.ReminderScheduler
+import com.example.util.BackupManager
+import com.example.util.BackupPayload
 import com.example.util.DateUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+
+data class GroupDeletionPreview(
+    val group: ObligationGroupEntity,
+    val obligationsCount: Int,
+    val scheduledPaymentsCount: Int,
+    val flexibleExpensesCount: Int,
+    val totalPaidAmount: Double
+) {
+    val totalPaymentsCount: Int get() = scheduledPaymentsCount + flexibleExpensesCount
+    val hasAnyContent: Boolean get() = obligationsCount > 0 || totalPaymentsCount > 0
+}
+
+sealed class UndoDeleteSnapshot {
+    abstract val messageAr: String
+
+    data class GroupSnapshot(
+        val group: ObligationGroupEntity,
+        val obligations: List<ObligationEntity>,
+        val detachedPaymentsOriginal: List<PaymentRecordEntity>,
+        val deletedPayments: List<PaymentRecordEntity>,
+        val keptPayments: Boolean
+    ) : UndoDeleteSnapshot() {
+        override val messageAr: String
+            get() = when {
+                keptPayments && detachedPaymentsOriginal.isNotEmpty() ->
+                    "تم حذف \"${group.name}\" مع حفظ مدفوعاته"
+                !keptPayments && deletedPayments.isNotEmpty() ->
+                    "تم حذف \"${group.name}\" ومدفوعاته"
+                else -> "تم حذف المفتاح \"${group.name}\""
+            }
+    }
+
+    data class ObligationSnapshot(
+        val entity: ObligationEntity
+    ) : UndoDeleteSnapshot() {
+        override val messageAr: String
+            get() = "تم حذف البند \"${entity.title}\""
+    }
+
+    data class PaymentSnapshot(
+        val record: PaymentRecordEntity
+    ) : UndoDeleteSnapshot() {
+        override val messageAr: String
+            get() = if (record.isFlexible) {
+                "تم حذف المصروف \"${record.obligationTitle}\""
+            } else {
+                "تم حذف سجل دفع \"${record.obligationTitle}\""
+            }
+    }
+}
 
 class ObligationsRepository(
     private val context: Context,
@@ -92,11 +145,66 @@ class ObligationsRepository(
         }
     }
 
+    suspend fun getGroupDeletionPreview(groupId: Long): GroupDeletionPreview? {
+        val group = groupDao.getAllGroupsOnce().firstOrNull { it.id == groupId } ?: return null
+        val groupObligations = obligationDao.getAllObligationsOnce().filter { it.groupId == groupId }
+        val oblIds = groupObligations.map { it.id }.toSet()
+        val affectedPayments = paymentDao.getAllPaymentsOnce().filter {
+            it.groupId == groupId || (it.obligationId != null && it.obligationId in oblIds)
+        }
+        val flexCount = affectedPayments.count { it.isFlexible }
+        val schedCount = affectedPayments.size - flexCount
+        return GroupDeletionPreview(
+            group = group,
+            obligationsCount = groupObligations.size,
+            scheduledPaymentsCount = schedCount,
+            flexibleExpensesCount = flexCount,
+            totalPaidAmount = affectedPayments.sumOf { it.amountPaid }
+        )
+    }
+
+    suspend fun deleteGroupWithSnapshot(
+        groupId: Long,
+        keepPayments: Boolean
+    ): UndoDeleteSnapshot.GroupSnapshot? {
+        val snapshot = db.withTransaction {
+            val group = groupDao.getAllGroupsOnce().firstOrNull { it.id == groupId }
+                ?: return@withTransaction null
+            val groupObligations = obligationDao.getAllObligationsOnce().filter { it.groupId == groupId }
+            val oblIds = groupObligations.map { it.id }.toSet()
+            val affectedPayments = paymentDao.getAllPaymentsOnce().filter {
+                it.groupId == groupId || (it.obligationId != null && it.obligationId in oblIds)
+            }
+
+            if (keepPayments) {
+                affectedPayments.forEach { payment ->
+                    if (payment.groupId != null) {
+                        paymentDao.update(payment.copy(groupId = null))
+                    }
+                }
+            } else {
+                affectedPayments.forEach { payment ->
+                    paymentDao.deleteById(payment.id)
+                }
+            }
+
+            groupObligations.forEach { obligationDao.deleteById(it.id) }
+            groupDao.deleteById(groupId)
+
+            UndoDeleteSnapshot.GroupSnapshot(
+                group = group,
+                obligations = groupObligations,
+                detachedPaymentsOriginal = if (keepPayments) affectedPayments else emptyList(),
+                deletedPayments = if (!keepPayments) affectedPayments else emptyList(),
+                keptPayments = keepPayments
+            )
+        }
+        if (snapshot != null) syncAlarms()
+        return snapshot
+    }
+
     suspend fun deleteGroup(groupId: Long) {
-        val obligations = obligationDao.getActiveObligationsOnce().filter { it.groupId == groupId }
-        obligations.forEach { obligationDao.deleteById(it.id) }
-        groupDao.deleteById(groupId)
-        syncAlarms()
+        deleteGroupWithSnapshot(groupId, keepPayments = true)
     }
 
     suspend fun saveObligation(obligation: ObligationEntity) {
@@ -108,9 +216,15 @@ class ObligationsRepository(
         syncAlarms()
     }
 
-    suspend fun deleteObligation(id: Long) {
+    suspend fun deleteObligationWithSnapshot(id: Long): UndoDeleteSnapshot.ObligationSnapshot? {
+        val existing = obligationDao.getById(id) ?: return null
         obligationDao.deleteById(id)
         syncAlarms()
+        return UndoDeleteSnapshot.ObligationSnapshot(existing)
+    }
+
+    suspend fun deleteObligation(id: Long) {
+        deleteObligationWithSnapshot(id)
     }
 
     suspend fun recordPayment(record: PaymentRecordEntity) {
@@ -133,8 +247,116 @@ class ObligationsRepository(
         syncAlarms()
     }
 
-    suspend fun deletePayment(id: Long) {
+    suspend fun deletePaymentWithSnapshot(id: Long): UndoDeleteSnapshot.PaymentSnapshot? {
+        val existing = paymentDao.getAllPaymentsOnce().firstOrNull { it.id == id } ?: return null
         paymentDao.deleteById(id)
+        syncAlarms()
+        return UndoDeleteSnapshot.PaymentSnapshot(existing)
+    }
+
+    suspend fun deletePayment(id: Long) {
+        deletePaymentWithSnapshot(id)
+    }
+
+    suspend fun restoreDeletedSnapshot(snapshot: UndoDeleteSnapshot) {
+        db.withTransaction {
+            when (snapshot) {
+                is UndoDeleteSnapshot.GroupSnapshot -> {
+                    groupDao.insert(snapshot.group)
+                    if (snapshot.obligations.isNotEmpty()) {
+                        obligationDao.insertAll(snapshot.obligations)
+                    }
+                    if (snapshot.keptPayments) {
+                        if (snapshot.detachedPaymentsOriginal.isNotEmpty()) {
+                            paymentDao.insertAll(snapshot.detachedPaymentsOriginal)
+                        }
+                    } else {
+                        if (snapshot.deletedPayments.isNotEmpty()) {
+                            paymentDao.insertAll(snapshot.deletedPayments)
+                        }
+                    }
+                }
+
+                is UndoDeleteSnapshot.ObligationSnapshot -> {
+                    obligationDao.insert(snapshot.entity)
+                }
+
+                is UndoDeleteSnapshot.PaymentSnapshot -> {
+                    paymentDao.insert(snapshot.record)
+                }
+            }
+        }
+        syncAlarms()
+    }
+
+    suspend fun exportBackupCsv(): String {
+        val groups = groupDao.getAllGroupsOnce()
+        val obligations = obligationDao.getAllObligationsOnce()
+        val payments = paymentDao.getAllPaymentsOnce()
+        val settings = settingsStore.getSettingsOnce()
+        return BackupManager.exportToCsv(groups, obligations, payments, settings)
+    }
+
+    suspend fun restoreBackup(payload: BackupPayload, replaceExisting: Boolean) {
+        db.withTransaction {
+            if (replaceExisting) {
+                paymentDao.deleteAll()
+                obligationDao.deleteAll()
+                groupDao.deleteAll()
+
+                if (payload.groups.isNotEmpty()) {
+                    groupDao.insertAll(payload.groups)
+                } else {
+                    ensureDefaultGroups()
+                }
+                if (payload.obligations.isNotEmpty()) {
+                    obligationDao.insertAll(payload.obligations)
+                }
+                if (payload.payments.isNotEmpty()) {
+                    paymentDao.insertAll(payload.payments)
+                }
+            } else {
+                // Merge mode: remap IDs cleanly to avoid overwriting existing records
+                val existingGroups = groupDao.getAllGroupsOnce()
+                val existingGroupsByName = existingGroups.associateBy { it.name.trim() }.toMutableMap()
+                val groupIdMap = mutableMapOf<Long, Long>()
+                var nextOrder = existingGroups.size
+
+                payload.groups.forEach { g ->
+                    val match = existingGroupsByName[g.name.trim()]
+                    if (match != null) {
+                        groupIdMap[g.id] = match.id
+                    } else {
+                        val newId = groupDao.insert(g.copy(id = 0L, sortOrder = nextOrder++))
+                        groupIdMap[g.id] = newId
+                        existingGroupsByName[g.name.trim()] = g.copy(id = newId)
+                    }
+                }
+
+                val fallbackGroupId = groupDao.getAllGroupsOnce().firstOrNull()?.id
+                val obligationIdMap = mutableMapOf<Long, Long>()
+                payload.obligations.forEach { o ->
+                    val mappedGroupId = groupIdMap[o.groupId] ?: fallbackGroupId ?: o.groupId
+                    val newOblId = obligationDao.insert(o.copy(id = 0L, groupId = mappedGroupId))
+                    obligationIdMap[o.id] = newOblId
+                }
+
+                payload.payments.forEach { p ->
+                    val mappedOblId = p.obligationId?.let { obligationIdMap[it] }
+                    val mappedGroupId = p.groupId?.let { groupIdMap[it] }
+                    paymentDao.insert(
+                        p.copy(
+                            id = 0L,
+                            obligationId = mappedOblId,
+                            groupId = mappedGroupId
+                        )
+                    )
+                }
+            }
+        }
+        if (replaceExisting && payload.settings != null) {
+            settingsStore.applySettings(payload.settings)
+        }
         syncAlarms()
     }
 

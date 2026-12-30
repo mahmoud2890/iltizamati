@@ -89,6 +89,7 @@ fun PaymentConfirmSheet(
     }
     var showDueDatePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val (punctLabel, punctDiff) = remember(editableDueDateMillis, paidDateMillis) {
@@ -126,7 +127,7 @@ fun PaymentConfirmSheet(
                     )
                 }
                 if (existingPayment != null && onDelete != null) {
-                    IconButton(onClick = { onDelete(existingPayment.id) }) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "حذف سجل الدفع",
@@ -341,5 +342,18 @@ fun PaymentConfirmSheet(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+
+    if (showDeleteConfirm && existingPayment != null && onDelete != null) {
+        SimpleDeleteConfirmDialog(
+            title = "حذف سجل الدفع؟",
+            message = "هل أنت متأكد من حذف دفعة \"$title\" بقيمة ${DateUtils.formatCurrency(existingPayment.amountPaid, currency)}؟",
+            confirmLabel = "تأكيد الحذف",
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                showDeleteConfirm = false
+                onDelete(existingPayment.id)
+            }
+        )
     }
 }

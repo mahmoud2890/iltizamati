@@ -15,6 +15,9 @@ interface ObligationDao {
     @Query("SELECT * FROM obligations WHERE isActive = 1 ORDER BY dueDayOfMonth ASC, id ASC")
     suspend fun getActiveObligationsOnce(): List<ObligationEntity>
 
+    @Query("SELECT * FROM obligations ORDER BY id ASC")
+    suspend fun getAllObligationsOnce(): List<ObligationEntity>
+
     @Query("SELECT * FROM obligations WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ObligationEntity?
 
@@ -29,4 +32,7 @@ interface ObligationDao {
 
     @Query("DELETE FROM obligations WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM obligations")
+    suspend fun deleteAll()
 }

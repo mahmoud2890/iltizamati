@@ -103,4 +103,20 @@ class SettingsStore(private val context: Context) {
     suspend fun setMonthStartDay(day: Int) {
         context.dataStore.edit { it[Keys.MONTH_START_DAY] = day.coerceIn(1, 31) }
     }
+
+    suspend fun applySettings(settings: AppSettings) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATIONS_ENABLED] = settings.notificationsEnabled
+            prefs[Keys.REMINDER_LEAD_DAYS] = settings.reminderLeadDays
+                .ifEmpty { setOf(0) }
+                .map { it.toString() }
+                .toSet()
+            prefs[Keys.REMINDER_HOUR] = settings.reminderHour.coerceIn(0, 23)
+            prefs[Keys.REMINDER_MINUTE] = settings.reminderMinute.coerceIn(0, 59)
+            prefs[Keys.CURRENCY_SYMBOL] = settings.currencySymbol.ifBlank { "ج.م" }
+            prefs[Keys.MONTHLY_INCOME] = settings.monthlyIncome.coerceAtLeast(0.0)
+            prefs[Keys.DARK_MODE_PREF] = settings.darkModePref.ifBlank { "SYSTEM" }
+            prefs[Keys.MONTH_START_DAY] = settings.monthStartDay.coerceIn(1, 31)
+        }
+    }
 }

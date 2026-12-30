@@ -136,6 +136,7 @@ fun ObligationEditorSheet(
     }
     var notes by remember(editingObligation) { mutableStateOf(editingObligation?.notes ?: "") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -162,7 +163,7 @@ fun ObligationEditorSheet(
                 )
                 if (editingObligation != null && onDelete != null) {
                     IconButton(
-                        onClick = { onDelete(editingObligation.id) },
+                        onClick = { showDeleteConfirm = true },
                         modifier = Modifier.testTag("delete_obligation_button")
                     ) {
                         Icon(
@@ -552,5 +553,18 @@ fun ObligationEditorSheet(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+
+    if (showDeleteConfirm && editingObligation != null && onDelete != null) {
+        SimpleDeleteConfirmDialog(
+            title = "حذف البند \"${editingObligation.title}\"؟",
+            message = "سيتم حذف هذا البند وإيقاف تنبيهاته، مع بقاء أي مدفوعات سابقة مسجلة له محفوظة في سجل المدفوعات.",
+            confirmLabel = "تأكيد الحذف",
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                showDeleteConfirm = false
+                onDelete(editingObligation.id)
+            }
+        )
     }
 }
