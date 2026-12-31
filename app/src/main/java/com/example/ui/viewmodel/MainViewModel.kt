@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.max
 
 enum class AnalyticsPeriod(val titleAr: String, val monthsCount: Int?) {
+    MONTHS_3("3 شهور", 3),
     MONTHS_6("6 شهور", 6),
     MONTHS_12("سنة", 12),
     ALL("الكل", null),
@@ -175,6 +176,7 @@ data class AnalyticsSnapshot(
     val onTimeRatePercent: Int = 0,
     val avgDelayDays: Double = 0.0,
     val topCategory: ObligationCategory? = null,
+    val topCategoryPayments: List<PaymentRecordEntity> = emptyList(),
     val monthlySeries: List<MonthlyBarPoint> = emptyList(),
     val categorySlices: List<CategorySlice> = emptyList(),
     val topObligations: List<TopObligationStat> = emptyList(),
@@ -787,6 +789,9 @@ class MainViewModel(
             else DateUtils.cycleKeyForDate(record.dueDateMillis, monthStartDay)
 
         val scopedPayments = when (period) {
+            AnalyticsPeriod.MONTHS_3 -> allPayments.filter {
+                cycleOf(it) >= currentCycle.plusMonths(-2)
+            }
             AnalyticsPeriod.MONTHS_6 -> allPayments.filter {
                 cycleOf(it) >= currentCycle.plusMonths(-5)
             }
@@ -821,6 +826,7 @@ class MainViewModel(
         val avgDelay = if (diffs.isEmpty()) 0.0 else diffs.average()
 
         val monthKeys: List<YearMonthKey> = when (period) {
+            AnalyticsPeriod.MONTHS_3 -> (2 downTo 0).map { currentCycle.plusMonths(-it) }
             AnalyticsPeriod.MONTHS_6 -> (5 downTo 0).map { currentCycle.plusMonths(-it) }
             AnalyticsPeriod.MONTHS_12 -> (11 downTo 0).map { currentCycle.plusMonths(-it) }
             AnalyticsPeriod.ALL -> {
@@ -927,6 +933,13 @@ class MainViewModel(
                 )
             }
 
+        val topCat = categorySlices.firstOrNull()?.category
+        val topCategoryPayments = if (topCat == null) emptyList() else {
+            scopedPayments
+                .filter { ObligationCategory.fromKey(it.category) == topCat }
+                .sortedByDescending { it.paidDateMillis }
+        }
+
         return AnalyticsSnapshot(
             period = period,
             customRangeLabel = if (period == AnalyticsPeriod.CUSTOM) customRange?.labelArabic() else null,
@@ -940,7 +953,8 @@ class MainViewModel(
             lateCount = late,
             onTimeRatePercent = onTimeRate,
             avgDelayDays = avgDelay,
-            topCategory = categorySlices.firstOrNull()?.category,
+            topCategory = topCat,
+            topCategoryPayments = topCategoryPayments,
             monthlySeries = monthlySeries,
             categorySlices = categorySlices,
             topObligations = topObligations,

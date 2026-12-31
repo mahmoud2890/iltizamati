@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import com.example.ui.components.CustomDateRangeDialog
 import com.example.ui.components.InfoStatTile
 import com.example.ui.components.MonthlySpendingBarChart
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.TopCategoryBreakdownSheet
 import com.example.ui.theme.CatInstallment
 import com.example.ui.theme.CatSavingsCircle
 import com.example.ui.theme.EmeraldPrimary
@@ -65,6 +67,7 @@ fun AnalyticsScreen(
     val analytics = state.analytics
     val currency = state.settings.currencySymbol
     var showRangePicker by remember { mutableStateOf(false) }
+    var showTopCategorySheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -172,6 +175,7 @@ fun AnalyticsScreen(
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     tonalElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -236,14 +240,21 @@ fun AnalyticsScreen(
                             subtitle = "للمستحقات بموعد فقط",
                             modifier = Modifier.weight(1f)
                         )
+                        val topSlice = analytics.categorySlices.firstOrNull()
+                        val canOpenTopCategory = analytics.topCategory != null && analytics.topCategoryPayments.isNotEmpty()
                         InfoStatTile(
                             title = "أعلى فئة إنفاق",
                             value = analytics.topCategory?.shortTitleAr ?: "—",
                             accent = analytics.topCategory?.color ?: MaterialTheme.colorScheme.primary,
-                            subtitle = analytics.categorySlices.firstOrNull()?.let {
+                            subtitle = topSlice?.let {
                                 "${(it.percentage * 100).toInt()}% من الإجمالي"
                             },
-                            modifier = Modifier.weight(1f)
+                            onClick = if (canOpenTopCategory) {
+                                { showTopCategorySheet = true }
+                            } else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("analytics_top_category_tile")
                         )
                     }
                 }
@@ -258,6 +269,7 @@ fun AnalyticsScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -314,6 +326,7 @@ fun AnalyticsScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -338,6 +351,7 @@ fun AnalyticsScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -365,6 +379,7 @@ fun AnalyticsScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -421,6 +436,7 @@ fun AnalyticsScreen(
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             tonalElevation = 1.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -476,6 +492,7 @@ fun AnalyticsScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -529,6 +546,7 @@ fun AnalyticsScreen(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -587,6 +605,18 @@ fun AnalyticsScreen(
                 onCustomRangeSelected(startMillis, endMillis)
                 showRangePicker = false
             }
+        )
+    }
+
+    if (showTopCategorySheet && analytics.topCategory != null) {
+        val topPct = analytics.categorySlices.firstOrNull()?.let { (it.percentage * 100).toInt() } ?: 0
+        TopCategoryBreakdownSheet(
+            category = analytics.topCategory,
+            periodLabel = analytics.customRangeLabel ?: analytics.period.titleAr,
+            percentageOfTotal = topPct,
+            payments = analytics.topCategoryPayments,
+            currency = currency,
+            onDismiss = { showTopCategorySheet = false }
         )
     }
 }

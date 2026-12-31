@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,9 +45,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -130,6 +138,7 @@ fun HomeScreen(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     tonalElevation = 1.dp
                 ) {
                     Row(
@@ -225,12 +234,18 @@ fun HomeScreen(
             }
         }
 
-        // Hero Monthly Summary Card with generated Emerald Artwork
+        // Hero Monthly Summary Card with generated Emerald Artwork & Progress Ring
         item {
+            val paidPercent = (progress * 100f).toInt().coerceIn(0, 100)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(26.dp)
+                    )
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_summary_banner_1797756881810),
@@ -244,8 +259,8 @@ fun HomeScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0xFF0A3D2F).copy(alpha = 0.62f),
-                                    Color(0xFF06261D).copy(alpha = 0.88f)
+                                    Color(0xFF0A4333).copy(alpha = 0.66f),
+                                    Color(0xFF06261D).copy(alpha = 0.90f)
                                 )
                             )
                         )
@@ -254,69 +269,68 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
                                 text = "إجمالي التزامات ومصاريف الشهر",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.8f)
+                                color = Color.White.copy(alpha = 0.82f)
                             )
                             Text(
                                 text = DateUtils.formatCurrency(state.totalCombinedMonth, currency),
                                 style = MaterialTheme.typography.displayMedium,
                                 color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
-                        if (state.settings.monthlyIncome > 0.0 && state.totalCombinedMonth > 0.0) {
-                            val pct = ((state.totalCombinedMonth / state.settings.monthlyIncome) * 100).toInt()
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = GoldLight.copy(alpha = 0.22f)
-                            ) {
-                                Text(
-                                    text = "$pct% من الدخل",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = GoldLight,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Progress track
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(
-                            progress = { animatedProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = GoldLight,
-                            trackColor = Color.White.copy(alpha = 0.2f)
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = "صُرف / دُفع: ${DateUtils.formatCurrency(state.totalSpentOrPaidMonth, currency)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFA8F0D2)
+                                color = Color(0xFFA8F0D2),
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = "متبقي بموعد: ${DateUtils.formatCurrency(state.totalRemainingMonth, currency)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f)
+                                color = Color.White.copy(alpha = 0.84f)
                             )
+                            if (state.settings.monthlyIncome > 0.0 && state.totalCombinedMonth > 0.0) {
+                                val pct = ((state.totalCombinedMonth / state.settings.monthlyIncome) * 100).toInt()
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = GoldLight.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, GoldLight.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "$pct% من الدخل الشهري",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = GoldLight,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
+
+                        // Circular Paid Progress Ring
+                        HeroProgressRing(
+                            progress = animatedProgress,
+                            percentText = "$paidPercent%"
+                        )
                     }
 
                     // Quick count pills (Overdue/Due Soon apply ONLY to scheduled obligations!)
@@ -481,6 +495,7 @@ fun HomeScreen(
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     tonalElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -564,6 +579,7 @@ fun HomeScreen(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     tonalElevation = 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -618,6 +634,59 @@ fun HomeScreen(
 }
 
 @Composable
+private fun HeroProgressRing(
+    progress: Float,
+    percentText: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.size(78.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 7.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(size.width - strokePx, size.height - strokePx)
+            drawArc(
+                color = Color.White.copy(alpha = 0.18f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+            if (progress > 0f) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(GoldLight, Color(0xFF7AE5BE), GoldLight)
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = percentText,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "مسدّد",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.72f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun HeroMiniPill(
     label: String,
     count: Int,
@@ -626,13 +695,18 @@ private fun HeroMiniPill(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         modifier = modifier
             .heightIn(min = 48.dp)
             .testTag(testTag),
         shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.14f)
+        color = Color.White.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
@@ -655,9 +729,9 @@ private fun HeroMiniPill(
                 overflow = TextOverflow.Ellipsis
             )
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "عرض تفاصيل $label",
-                tint = Color.White.copy(alpha = 0.72f),
+                tint = Color.White.copy(alpha = 0.75f),
                 modifier = Modifier.size(14.dp)
             )
         }
@@ -672,6 +746,11 @@ private fun CategoryKeyTile(
     modifier: Modifier = Modifier
 ) {
     val accent = Color(card.group.colorValue)
+    val animatedTileProgress by animateFloatAsState(
+        targetValue = card.progressFraction.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 480),
+        label = "key_tile_progress_${card.group.id}"
+    )
     val alertColor = when {
         card.overdueCount > 0 -> StatusOverdue
         card.dueSoonCount > 0 -> StatusUpcoming
@@ -680,12 +759,17 @@ private fun CategoryKeyTile(
 
     Surface(
         modifier = modifier
-            .height(148.dp)
+            .height(152.dp)
             .clip(RoundedCornerShape(22.dp))
             .clickable { onClick() }
             .testTag("key_card_${card.group.id}"),
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (alertColor != null) alertColor.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
         tonalElevation = 1.dp
     ) {
         Column(
@@ -804,10 +888,10 @@ private fun CategoryKeyTile(
                     }
                 }
                 LinearProgressIndicator(
-                    progress = { card.progressFraction },
+                    progress = { animatedTileProgress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(6.dp)
                         .clip(RoundedCornerShape(50)),
                     color = accent,
                     trackColor = accent.copy(alpha = 0.14f)

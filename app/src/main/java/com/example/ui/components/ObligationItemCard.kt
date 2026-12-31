@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +55,7 @@ fun ObligationItemCard(
     onEditClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     val isPaid = item.status == DueStatus.PAID
     val statusLabel = when (item.status) {
         DueStatus.PAID -> "مدفوع"
@@ -65,6 +69,14 @@ fun ObligationItemCard(
             .clickable { onEditClick() },
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (item.status == DueStatus.OVERDUE) {
+                MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
         tonalElevation = 1.dp
     ) {
         Column(
@@ -275,19 +287,22 @@ fun ObligationItemCard(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
-                        modifier = Modifier.height(40.dp)
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Text("تعديل الدفع", style = MaterialTheme.typography.labelMedium)
                     }
                 } else {
                     Button(
-                        onClick = onPayClick,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPayClick()
+                        },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        modifier = Modifier.height(40.dp)
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Text("تسجيل الدفع", style = MaterialTheme.typography.labelMedium)
                     }

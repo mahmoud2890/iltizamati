@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,17 +18,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
@@ -38,7 +39,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -55,13 +55,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.model.DarkModePref
 import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
 import com.example.ui.components.CategoryIconBadge
+import com.example.ui.components.CurrencyBudgetSheet
 import com.example.ui.components.SectionHeader
 import com.example.ui.viewmodel.AppUiState
 import com.example.util.DateUtils
@@ -88,17 +89,7 @@ fun SettingsScreen(
     val settings = state.settings
     var showTimePicker by remember { mutableStateOf(false) }
     var showStartDayDialog by remember { mutableStateOf(false) }
-    var incomeText by remember(settings.monthlyIncome) {
-        mutableStateOf(
-            if (settings.monthlyIncome <= 0.0) ""
-            else if (settings.monthlyIncome == settings.monthlyIncome.toLong().toDouble()) {
-                settings.monthlyIncome.toLong().toString()
-            } else {
-                settings.monthlyIncome.toString()
-            }
-        )
-    }
-    val currencies = listOf("ج.م", "ر.س", "د.إ", "د.ك", "د.أ", "د.م", "$", "€")
+    var showCurrencyBudgetSheet by remember { mutableStateOf(false) }
     val leadDayOptions = listOf(0, 1, 2, 3, 5, 7, 14)
 
     LazyColumn(
@@ -189,6 +180,7 @@ fun SettingsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -279,6 +271,7 @@ fun SettingsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -381,6 +374,7 @@ fun SettingsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -433,79 +427,120 @@ fun SettingsScreen(
             }
         }
 
-        // Currency, Income & Theme
+        // Currency & Budget Interactive Key Card
+        item {
+            val incomeSummary = if (settings.monthlyIncome > 0.0) {
+                "الدخل: ${DateUtils.formatCurrency(settings.monthlyIncome, settings.currencySymbol)}"
+            } else {
+                "الدخل غير محدد"
+            }
+            Surface(
+                onClick = { showCurrencyBudgetSheet = true },
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                tonalElevation = 1.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_currency_budget_key")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "العملة والميزانية",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "العملة: ${settings.currencySymbol} • $incomeSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = settings.currencySymbol,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "فتح إعدادات العملة والميزانية",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        // Compact Appearance Card
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "العملة والميزانية والمظهر",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "العملة",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(currencies) { symbol ->
-                                FilterChip(
-                                    selected = settings.currencySymbol == symbol,
-                                    onClick = { onSelectCurrency(symbol) },
-                                    label = { Text(symbol) }
-                                )
-                            }
-                        }
-                    }
-
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = incomeText,
-                            onValueChange = { incomeText = it.replace(',', '.') },
-                            label = { Text("الدخل الشهري (اختياري)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Button(
-                            onClick = {
-                                val valDouble = incomeText.toDoubleOrNull() ?: 0.0
-                                onSaveMonthlyIncome(valDouble)
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.height(52.dp)
-                        ) {
-                            Text("حفظ")
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "المظهر",
-                            style = MaterialTheme.typography.titleSmall
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DarkModePref.entries.forEach { pref ->
-                                FilterChip(
-                                    selected = settings.darkModePref == pref.name,
-                                    onClick = { onSelectDarkMode(pref.name) },
-                                    label = { Text(pref.titleAr) }
-                                )
-                            }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DarkModePref.entries.forEach { pref ->
+                            FilterChip(
+                                selected = settings.darkModePref == pref.name,
+                                onClick = { onSelectDarkMode(pref.name) },
+                                label = { Text(pref.titleAr) }
+                            )
                         }
                     }
                 }
@@ -517,6 +552,7 @@ fun SettingsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -611,6 +647,7 @@ fun SettingsScreen(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("app_version_footer")
@@ -715,6 +752,23 @@ fun SettingsScreen(
                     }
                 }
             }
+        )
+    }
+
+    if (showCurrencyBudgetSheet) {
+        CurrencyBudgetSheet(
+            currentCurrency = settings.currencySymbol,
+            currentMonthlyIncome = settings.monthlyIncome,
+            onSave = { currency, monthlyIncome ->
+                if (currency != settings.currencySymbol) {
+                    onSelectCurrency(currency)
+                }
+                if (monthlyIncome != settings.monthlyIncome) {
+                    onSaveMonthlyIncome(monthlyIncome)
+                }
+                showCurrencyBudgetSheet = false
+            },
+            onDismiss = { showCurrencyBudgetSheet = false }
         )
     }
 }
