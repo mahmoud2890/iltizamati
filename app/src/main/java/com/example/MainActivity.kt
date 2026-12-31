@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -14,11 +15,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,7 +36,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,21 +50,31 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -87,8 +105,12 @@ import com.example.ui.theme.IltizamatiTheme
 import com.example.ui.viewmodel.HeroBreakdownType
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MonthlyObligationUi
+import com.example.util.AppLockHelper
 import com.example.util.BackupManager
 import com.example.util.BackupPayload
+import com.example.util.DateUtils
+import com.example.util.PdfReportManager
+import com.example.widget.WidgetSnapshotStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -158,8 +180,160 @@ private fun IltizamatiApp(
     state: com.example.ui.viewmodel.AppUiState
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    var hasUnlockedThisSession by remember { mutableStateOf(false) }
+    var lastBackgroundAtMillis by remember { mutableLongStateOf(0L) }
+    var autoPromptAttempted by remember { mutableStateOf(false) }
+    var lockErrorText by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner, state.settings.appLockEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    lastBackgroundAtMillis = System.currentTimeMillis()
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (state.settings.appLockEnabled &&
+                        lastBackgroundAtMillis > 0L &&
+                        System.currentTimeMillis() - lastBackgroundAtMillis > 30_000L
+                    ) {
+                        hasUnlockedThisSession = false
+                        autoPromptAttempted = false
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Keep home screen widget synced with the latest balance & next urgent due item
+    LaunchedEffect(
+        state.selectedCycleLabel,
+        state.totalRemainingMonth,
+        state.totalDueMonth,
+        state.urgentHighlights,
+        state.settings.currencySymbol
+    ) {
+        val remainingText = DateUtils.formatCurrency(
+            state.totalRemainingMonth,
+            state.settings.currencySymbol
+        )
+        val nextDueItem = state.urgentHighlights.firstOrNull()
+        val nextDueText = when {
+            nextDueItem != null -> {
+                val dayLabel = when {
+                    nextDueItem.daysUntilDue < 0 -> "متأخر ${-nextDueItem.daysUntilDue} يوم"
+                    nextDueItem.daysUntilDue == 0 -> "اليوم"
+                    nextDueItem.daysUntilDue == 1 -> "غداً"
+                    else -> "خلال ${nextDueItem.daysUntilDue} أيام"
+                }
+                "التالي: ${nextDueItem.entity.title} • $dayLabel"
+            }
+            state.totalRemainingMonth <= 0.0 && state.totalDueMonth > 0.0 ->
+                "جميع مستحقات الشهر مدفوعة"
+            else ->
+                "لا توجد مستحقات عاجلة حالياً"
+        }
+        WidgetSnapshotStore.saveAndRefresh(
+            context = context,
+            cycleLabel = state.selectedCycleLabel,
+            remainingText = remainingText,
+            nextDueText = nextDueText
+        )
+    }
+
+    val isLocked = state.settings.appLockEnabled && !hasUnlockedThisSession
+    LaunchedEffect(isLocked) {
+        if (isLocked && !autoPromptAttempted && activity != null) {
+            autoPromptAttempted = true
+            lockErrorText = null
+            kotlinx.coroutines.delay(150L)
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                AppLockHelper.authenticate(
+                    activity = activity,
+                    onSuccess = {
+                        hasUnlockedThisSession = true
+                        lockErrorText = null
+                    },
+                    onError = { msg -> lockErrorText = msg }
+                )
+            }
+        }
+    }
+
+    if (isLocked) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(84.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "التطبيق مقفل",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = "التزاماتي مقفل",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = lockErrorText ?: "تحقق بالبصمة أو رمز الجهاز لعرض التزاماتك",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(28.dp))
+                Button(
+                    onClick = {
+                        if (activity != null) {
+                            lockErrorText = null
+                            AppLockHelper.authenticate(
+                                activity = activity,
+                                onSuccess = {
+                                    hasUnlockedThisSession = true
+                                    lockErrorText = null
+                                },
+                                onError = { msg -> lockErrorText = msg }
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .height(52.dp)
+                        .testTag("unlock_app_button")
+                ) {
+                    Text("فتح التطبيق", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        return
+    }
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var hasPermission by remember {
@@ -235,6 +409,9 @@ private fun IltizamatiApp(
                             } ?: error("تعذر فتح ملف الحفظ")
                         }
                     }
+                    if (savedOk.isSuccess) {
+                        viewModel.recordBackupCompleted()
+                    }
                     snackbarHostState.showSnackbar(
                         if (savedOk.isSuccess) "تم حفظ النسخة الاحتياطية بنجاح"
                         else "تعذر حفظ الملف: ${savedOk.exceptionOrNull()?.localizedMessage ?: "خطأ غير متوقع"}"
@@ -288,6 +465,7 @@ private fun IltizamatiApp(
                         context.startActivity(
                             Intent.createChooser(shareIntent, "مشاركة النسخة الاحتياطية عبر...")
                         )
+                        viewModel.recordBackupCompleted()
                     }.onFailure {
                         snackbarHostState.showSnackbar("لا يوجد تطبيق متاح للمشاركة حالياً")
                     }
@@ -520,6 +698,51 @@ private fun IltizamatiApp(
                             onPeriodChange = { viewModel.setAnalyticsPeriod(it) },
                             onCustomRangeSelected = { startMillis, endMillis ->
                                 viewModel.setAnalyticsCustomRange(startMillis, endMillis)
+                            },
+                            onExportPdf = {
+                                val analytics = state.analytics
+                                val periodLabel = analytics.customRangeLabel ?: analytics.period.titleAr
+                                val deltaText = analytics.monthOverMonthDeltaPercent?.let { d ->
+                                    when {
+                                        d > 0 -> "ارتفاع +$d% عن الشهر السابق"
+                                        d < 0 -> "انخفاض ${-d}% عن الشهر السابق"
+                                        else -> "مطابق للشهر السابق"
+                                    }
+                                }
+                                scope.launch {
+                                    val uriResult = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            PdfReportManager.generateAnalyticsReportUri(
+                                                context = context,
+                                                periodLabel = periodLabel,
+                                                currencySymbol = state.settings.currencySymbol,
+                                                totalPaid = analytics.totalPaid,
+                                                monthlyAverage = analytics.monthlyAverage,
+                                                onTimeRatePercent = analytics.onTimeRatePercent,
+                                                scheduledPaymentCount = analytics.scheduledPaymentCount,
+                                                previousCycleDeltaText = deltaText,
+                                                payments = analytics.scopedPayments
+                                            )
+                                        }
+                                    }
+                                    uriResult.onSuccess { uri ->
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/pdf"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "تقرير التزاماتي - $periodLabel")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(shareIntent, "تصدير تقرير PDF عبر...")
+                                            )
+                                        }.onFailure {
+                                            snackbarHostState.showSnackbar("لا يوجد تطبيق متاح لمشاركة ملف PDF حالياً")
+                                        }
+                                    }.onFailure {
+                                        snackbarHostState.showSnackbar("تعذر إنشاء تقرير PDF حالياً")
+                                    }
+                                }
                             }
                         )
                     }
@@ -556,6 +779,42 @@ private fun IltizamatiApp(
                                     snackbarHostState.showSnackbar("تم تعيين بداية الشهر المالي: يوم $day")
                                 }
                             },
+                            onToggleAppLock = { enabled ->
+                                if (enabled) {
+                                    if (activity == null || !AppLockHelper.canAuthenticate(context)) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                "يرجى تفعيل البصمة أو قفل الشاشة في إعدادات الهاتف أولاً"
+                                            )
+                                        }
+                                    } else {
+                                        AppLockHelper.authenticate(
+                                            activity = activity,
+                                            title = "تفعيل قفل التطبيق",
+                                            subtitle = "تأكد من هويتك لتفعيل الحماية بالبصمة",
+                                            onSuccess = {
+                                                hasUnlockedThisSession = true
+                                                viewModel.setAppLockEnabled(true)
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("تم تفعيل قفل التطبيق بالبصمة")
+                                                }
+                                            },
+                                            onError = { msg ->
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(msg)
+                                                }
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    viewModel.setAppLockEnabled(false)
+                                    hasUnlockedThisSession = true
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("تم إلغاء قفل التطبيق")
+                                    }
+                                }
+                            },
+                            onToggleBackupReminder = { viewModel.setBackupReminderEnabled(it) },
                             onExportSaveToDevice = {
                                 saveBackupLauncher.launch(BackupManager.defaultFileName())
                             },

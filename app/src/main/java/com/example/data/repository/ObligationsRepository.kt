@@ -473,6 +473,18 @@ class ObligationsRepository(
         syncAlarms()
     }
 
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        settingsStore.setAppLockEnabled(enabled)
+    }
+
+    suspend fun setBackupReminderEnabled(enabled: Boolean) {
+        settingsStore.setBackupReminderEnabled(enabled)
+    }
+
+    suspend fun recordBackupCompleted(timestampMillis: Long = System.currentTimeMillis()) {
+        settingsStore.setLastBackupTimestampMillis(timestampMillis)
+    }
+
     suspend fun syncAlarms() {
         val obligations = obligationDao.getActiveObligationsOnce()
         val payments = paymentsFlow.first()

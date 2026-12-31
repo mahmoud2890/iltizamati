@@ -746,13 +746,21 @@ private fun CategoryKeyTile(
     modifier: Modifier = Modifier
 ) {
     val accent = Color(card.group.colorValue)
+    val budget = card.group.monthlyBudget
+    val hasBudget = budget > 0.0
+    val isOverBudget = hasBudget && card.totalCombinedMonth > budget
+    val targetFraction = if (hasBudget) {
+        (card.totalCombinedMonth / budget).toFloat().coerceIn(0f, 1f)
+    } else {
+        card.progressFraction.coerceIn(0f, 1f)
+    }
     val animatedTileProgress by animateFloatAsState(
-        targetValue = card.progressFraction.coerceIn(0f, 1f),
+        targetValue = targetFraction,
         animationSpec = tween(durationMillis = 480),
         label = "key_tile_progress_${card.group.id}"
     )
     val alertColor = when {
-        card.overdueCount > 0 -> StatusOverdue
+        card.overdueCount > 0 || isOverBudget -> StatusOverdue
         card.dueSoonCount > 0 -> StatusUpcoming
         else -> null
     }
@@ -873,7 +881,15 @@ private fun CategoryKeyTile(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
-                    if (card.totalDueMonth > 0.0) {
+                    if (hasBudget) {
+                        Text(
+                            text = if (isOverBudget) "تجاوز!" else "${((card.totalCombinedMonth / budget) * 100).toInt()}% ميزانية",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isOverBudget) StatusOverdue else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (isOverBudget) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    } else if (card.totalDueMonth > 0.0) {
                         Text(
                             text = "${(card.progressFraction * 100).toInt()}%",
                             style = MaterialTheme.typography.labelSmall,
@@ -893,8 +909,8 @@ private fun CategoryKeyTile(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(50)),
-                    color = accent,
-                    trackColor = accent.copy(alpha = 0.14f)
+                    color = if (isOverBudget) StatusOverdue else accent,
+                    trackColor = (if (isOverBudget) StatusOverdue else accent).copy(alpha = 0.14f)
                 )
             }
         }

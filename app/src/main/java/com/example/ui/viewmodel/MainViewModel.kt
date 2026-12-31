@@ -177,6 +177,10 @@ data class AnalyticsSnapshot(
     val avgDelayDays: Double = 0.0,
     val topCategory: ObligationCategory? = null,
     val topCategoryPayments: List<PaymentRecordEntity> = emptyList(),
+    val scopedPayments: List<PaymentRecordEntity> = emptyList(),
+    val currentCycleTotalPaid: Double = 0.0,
+    val previousCycleTotalPaid: Double = 0.0,
+    val monthOverMonthDeltaPercent: Int? = null,
     val monthlySeries: List<MonthlyBarPoint> = emptyList(),
     val categorySlices: List<CategorySlice> = emptyList(),
     val topObligations: List<TopObligationStat> = emptyList(),
@@ -496,6 +500,24 @@ class MainViewModel(
         filters.value = filters.value.copy(selectedMonthOverride = null)
         viewModelScope.launch {
             repository.setMonthStartDay(day)
+        }
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setAppLockEnabled(enabled)
+        }
+    }
+
+    fun setBackupReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setBackupReminderEnabled(enabled)
+        }
+    }
+
+    fun recordBackupCompleted() {
+        viewModelScope.launch {
+            repository.recordBackupCompleted()
         }
     }
 
@@ -940,6 +962,17 @@ class MainViewModel(
                 .sortedByDescending { it.paidDateMillis }
         }
 
+        val currentCycleTotalPaid = allPayments
+            .filter { cycleOf(it) == currentCycle }
+            .sumOf { it.amountPaid }
+        val prevCycle = currentCycle.plusMonths(-1)
+        val previousCycleTotalPaid = allPayments
+            .filter { cycleOf(it) == prevCycle }
+            .sumOf { it.amountPaid }
+        val deltaPct = if (previousCycleTotalPaid > 0.0 && currentCycleTotalPaid > 0.0) {
+            (((currentCycleTotalPaid - previousCycleTotalPaid) / previousCycleTotalPaid) * 100.0).toInt()
+        } else null
+
         return AnalyticsSnapshot(
             period = period,
             customRangeLabel = if (period == AnalyticsPeriod.CUSTOM) customRange?.labelArabic() else null,
@@ -955,6 +988,10 @@ class MainViewModel(
             avgDelayDays = avgDelay,
             topCategory = topCat,
             topCategoryPayments = topCategoryPayments,
+            scopedPayments = scopedPayments,
+            currentCycleTotalPaid = currentCycleTotalPaid,
+            previousCycleTotalPaid = previousCycleTotalPaid,
+            monthOverMonthDeltaPercent = deltaPct,
             monthlySeries = monthlySeries,
             categorySlices = categorySlices,
             topObligations = topObligations,

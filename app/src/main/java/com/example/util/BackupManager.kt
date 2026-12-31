@@ -76,7 +76,8 @@ object BackupManager {
                 "اللون",
                 "التصنيف الافتراضي",
                 "الترتيب",
-                "افتراضي"
+                "افتراضي",
+                "الميزانية الشهرية"
             )
         )
         groups.forEach { g ->
@@ -89,7 +90,8 @@ object BackupManager {
                     g.colorValue.toString(),
                     g.defaultType,
                     g.sortOrder.toString(),
-                    g.isSystem.toString()
+                    g.isSystem.toString(),
+                    g.monthlyBudget.toString()
                 )
             )
         }
@@ -243,7 +245,8 @@ object BackupManager {
                                 colorValue = row.getOrNull(4)?.toLongOrNull() ?: 0xFF1E6F8C,
                                 defaultType = row.getOrNull(5)?.ifBlank { "EXPENSE" } ?: "EXPENSE",
                                 sortOrder = row.getOrNull(6)?.toIntOrNull() ?: groups.size,
-                                isSystem = row.getOrNull(7)?.toBooleanStrictOrNull() ?: false
+                                isSystem = row.getOrNull(7)?.toBooleanStrictOrNull() ?: false,
+                                monthlyBudget = row.getOrNull(8)?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                             )
                         )
                     }

@@ -22,8 +22,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,6 +66,7 @@ fun AnalyticsScreen(
     state: AppUiState,
     onPeriodChange: (AnalyticsPeriod) -> Unit,
     onCustomRangeSelected: (startMillis: Long, endMillis: Long) -> Unit,
+    onExportPdf: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val analytics = state.analytics
@@ -75,17 +80,38 @@ fun AnalyticsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "تحليل البيانات",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "ملخص مصروفاتك والتزامك بمواعيد السداد عبر الوقت",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "تحليل البيانات",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "ملخص مصروفاتك والتزامك بمواعيد السداد عبر الوقت",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (analytics.paymentCount > 0) {
+                    IconButton(
+                        onClick = onExportPdf,
+                        modifier = Modifier.testTag("analytics_export_pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = "تصدير تقرير PDF",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
         }
 
@@ -256,6 +282,52 @@ fun AnalyticsScreen(
                                 .weight(1f)
                                 .testTag("analytics_top_category_tile")
                         )
+                    }
+                }
+            }
+
+            // Compact Month-over-Month comparison pill
+            val delta = analytics.monthOverMonthDeltaPercent
+            if (delta != null) {
+                item {
+                    val isSaving = delta < 0
+                    val isFlat = delta == 0
+                    val pillColor = when {
+                        isSaving -> StatusPaid
+                        isFlat -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> GoldAccent
+                    }
+                    val labelText = when {
+                        isSaving -> "إنفاقك هذا الشهر أقل بـ ${-delta}% عن الشهر السابق"
+                        isFlat -> "إنفاقك هذا الشهر مطابق للشهر السابق"
+                        else -> "إنفاقك هذا الشهر أعلى بـ $delta% عن الشهر السابق"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = pillColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, pillColor.copy(alpha = 0.30f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSaving) Icons.Rounded.TrendingDown else Icons.Rounded.TrendingUp,
+                                contentDescription = null,
+                                tint = pillColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = pillColor,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

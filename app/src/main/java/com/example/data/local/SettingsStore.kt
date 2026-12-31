@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -24,7 +25,10 @@ data class AppSettings(
     val currencySymbol: String = "ج.م",
     val monthlyIncome: Double = 0.0,
     val darkModePref: String = "SYSTEM",
-    val monthStartDay: Int = 1
+    val monthStartDay: Int = 1,
+    val appLockEnabled: Boolean = false,
+    val backupReminderEnabled: Boolean = true,
+    val lastBackupTimestampMillis: Long = 0L
 )
 
 class SettingsStore(private val context: Context) {
@@ -38,6 +42,9 @@ class SettingsStore(private val context: Context) {
         val MONTHLY_INCOME = doublePreferencesKey("monthly_income")
         val DARK_MODE_PREF = stringPreferencesKey("dark_mode_pref")
         val MONTH_START_DAY = intPreferencesKey("month_start_day")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val BACKUP_REMINDER_ENABLED = booleanPreferencesKey("backup_reminder_enabled")
+        val LAST_BACKUP_TIMESTAMP = longPreferencesKey("last_backup_timestamp_millis")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -56,7 +63,10 @@ class SettingsStore(private val context: Context) {
             currencySymbol = prefs[Keys.CURRENCY_SYMBOL] ?: "ج.م",
             monthlyIncome = prefs[Keys.MONTHLY_INCOME] ?: 0.0,
             darkModePref = prefs[Keys.DARK_MODE_PREF] ?: "SYSTEM",
-            monthStartDay = (prefs[Keys.MONTH_START_DAY] ?: 1).coerceIn(1, 31)
+            monthStartDay = (prefs[Keys.MONTH_START_DAY] ?: 1).coerceIn(1, 31),
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            backupReminderEnabled = prefs[Keys.BACKUP_REMINDER_ENABLED] ?: true,
+            lastBackupTimestampMillis = prefs[Keys.LAST_BACKUP_TIMESTAMP] ?: 0L
         )
     }
 
@@ -104,6 +114,18 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.MONTH_START_DAY] = day.coerceIn(1, 31) }
     }
 
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setBackupReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKUP_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setLastBackupTimestampMillis(timestampMillis: Long) {
+        context.dataStore.edit { it[Keys.LAST_BACKUP_TIMESTAMP] = timestampMillis }
+    }
+
     suspend fun applySettings(settings: AppSettings) {
         context.dataStore.edit { prefs ->
             prefs[Keys.NOTIFICATIONS_ENABLED] = settings.notificationsEnabled
@@ -117,6 +139,11 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.MONTHLY_INCOME] = settings.monthlyIncome.coerceAtLeast(0.0)
             prefs[Keys.DARK_MODE_PREF] = settings.darkModePref.ifBlank { "SYSTEM" }
             prefs[Keys.MONTH_START_DAY] = settings.monthStartDay.coerceIn(1, 31)
+            prefs[Keys.APP_LOCK_ENABLED] = settings.appLockEnabled
+            prefs[Keys.BACKUP_REMINDER_ENABLED] = settings.backupReminderEnabled
+            if (settings.lastBackupTimestampMillis > 0L) {
+                prefs[Keys.LAST_BACKUP_TIMESTAMP] = settings.lastBackupTimestampMillis
+            }
         }
     }
 }

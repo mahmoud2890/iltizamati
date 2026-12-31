@@ -1,13 +1,23 @@
 package com.example.ui.components
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
@@ -42,13 +54,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.model.PaymentMethod
 import com.example.util.DateUtils
+import com.example.util.ReceiptImageHelper
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,8 +102,26 @@ fun PaymentConfirmSheet(
     var method by remember(existingPayment) {
         mutableStateOf(PaymentMethod.fromKey(existingPayment?.paymentMethod))
     }
+    val context = LocalContext.current
     var notes by remember(existingPayment) {
         mutableStateOf(existingPayment?.notes ?: "")
+    }
+    var receiptPath by remember(existingPayment) {
+        mutableStateOf(existingPayment?.receiptPath)
+    }
+    var showReceiptPreview by remember { mutableStateOf(false) }
+    val receiptBitmap = remember(receiptPath) {
+        ReceiptImageHelper.loadScaledBitmap(receiptPath, maxDimensionPx = 900)
+    }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val savedPath = ReceiptImageHelper.copyUriToInternalStorage(context, uri)
+            if (savedPath != null) {
+                receiptPath = savedPath
+            }
+        }
     }
     var showDueDatePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -243,6 +279,79 @@ fun PaymentConfirmSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Zero-permission receipt photo attachment
+            if (receiptBitmap != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            bitmap = receiptBitmap.asImageBitmap(),
+                            contentDescription = "صورة الإيصال المرفقة",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(60.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showReceiptPreview = true }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "تم إرفاق صورة الإيصال",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "اضغط على الصورة للتكبير",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (receiptPath != existingPayment?.receiptPath) {
+                                    ReceiptImageHelper.deleteReceiptFile(receiptPath)
+                                }
+                                receiptPath = null
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "إزالة صورة الإيصال",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("attach_receipt_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AttachFile,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("إرفاق صورة الإيصال أو الفاتورة (اختياري)")
+                }
+            }
+
             if (errorMsg != null) {
                 Text(
                     text = errorMsg!!,
@@ -273,6 +382,7 @@ fun PaymentConfirmSheet(
                             paidDateMillis = paidDateMillis,
                             paymentMethod = method.name,
                             notes = notes.trim(),
+                            receiptPath = receiptPath,
                             createdAtMillis = existingPayment?.createdAtMillis ?: System.currentTimeMillis()
                         )
                         onSave(record)
@@ -355,5 +465,36 @@ fun PaymentConfirmSheet(
                 onDelete(existingPayment.id)
             }
         )
+    }
+
+    if (showReceiptPreview && receiptBitmap != null) {
+        Dialog(onDismissRequest = { showReceiptPreview = false }) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        bitmap = receiptBitmap.asImageBitmap(),
+                        contentDescription = "معاينة الإيصال",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 520.dp)
+                            .padding(8.dp)
+                    )
+                    IconButton(
+                        onClick = { showReceiptPreview = false },
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "إغلاق المعاينة",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
     }
 }

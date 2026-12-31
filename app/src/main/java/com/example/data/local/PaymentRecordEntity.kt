@@ -24,6 +24,7 @@ data class PaymentRecordEntity(
     val paidDateMillis: Long,
     val paymentMethod: String,
     val notes: String = "",
+    val receiptPath: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     val isFlexible: Boolean

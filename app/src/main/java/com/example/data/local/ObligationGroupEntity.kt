@@ -11,5 +11,6 @@ data class ObligationGroupEntity(
     val colorValue: Long,
     val defaultType: String, // ObligationCategory name
     val sortOrder: Int = 0,
-    val isSystem: Boolean = false
+    val isSystem: Boolean = false,
+    val monthlyBudget: Double = 0.0
 )

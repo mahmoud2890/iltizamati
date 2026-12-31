@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ObligationGroupEntity
 import com.example.data.model.GroupColorPalette
@@ -67,6 +69,14 @@ fun GroupEditorSheet(
     }
     var defaultType by remember(editingGroup) {
         mutableStateOf(editingGroup?.defaultType ?: ObligationCategory.EXPENSE.name)
+    }
+    var monthlyBudgetText by remember(editingGroup) {
+        val initial = editingGroup?.monthlyBudget ?: 0.0
+        mutableStateOf(
+            if (initial <= 0.0) ""
+            else if (initial == initial.toLong().toDouble()) initial.toLong().toString()
+            else initial.toString()
+        )
     }
     var showError by remember { mutableStateOf(false) }
 
@@ -230,6 +240,24 @@ fun GroupEditorSheet(
                 }
             }
 
+            OutlinedTextField(
+                value = monthlyBudgetText,
+                onValueChange = { input ->
+                    val cleaned = input.replace(',', '.')
+                    if (cleaned.all { it.isDigit() || it == '.' }) {
+                        monthlyBudgetText = cleaned
+                    }
+                },
+                label = { Text("سقف الميزانية الشهرية للمفتاح (اختياري)") },
+                placeholder = { Text("مثال: 3000 (اتركه فارغاً بدون حد)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("group_budget_input")
+            )
+
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = {
@@ -237,16 +265,19 @@ fun GroupEditorSheet(
                     if (trimmed.isEmpty()) {
                         showError = true
                     } else {
+                        val budgetVal = monthlyBudgetText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                         val saved = (editingGroup ?: ObligationGroupEntity(
                             name = trimmed,
                             iconKey = iconKey,
                             colorValue = colorValue,
-                            defaultType = defaultType
+                            defaultType = defaultType,
+                            monthlyBudget = budgetVal
                         )).copy(
                             name = trimmed,
                             iconKey = iconKey,
                             colorValue = colorValue,
-                            defaultType = defaultType
+                            defaultType = defaultType,
+                            monthlyBudget = budgetVal
                         )
                         onSave(saved)
                     }
