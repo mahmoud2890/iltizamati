@@ -57,6 +57,7 @@ import com.example.ui.components.CurrencyBudgetSheet
 import com.example.ui.components.FinancialMonthSheet
 import com.example.ui.components.NotificationSettingsSheet
 import com.example.ui.components.UpcomingAlertsSheet
+import com.example.notifications.ReminderScheduler
 import com.example.ui.viewmodel.AppUiState
 import com.example.util.DateUtils
 
@@ -88,6 +89,9 @@ fun SettingsScreen(
     var showUpcomingAlertsSheet by remember { mutableStateOf(false) }
     var showCurrencyBudgetSheet by remember { mutableStateOf(false) }
     var showBackupSheet by remember { mutableStateOf(false) }
+    val upcomingMonthItems = remember(state.upcomingAlerts) {
+        ReminderScheduler.summarizeUpcomingMonth(state.upcomingAlerts)
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -209,12 +213,12 @@ fun SettingsScreen(
 
         // Upcoming Scheduled Alerts Interactive Key
         item {
-            val count = state.upcomingAlerts.size
+            val count = upcomingMonthItems.size
             val alertsSubtitle = if (count == 0) {
-                "لا توجد تنبيهات مجدولة حالياً"
+                "لا توجد استحقاقات مجدولة خلال الشهر القادم"
             } else {
-                val nextAlert = state.upcomingAlerts.first()
-                "التالي: ${nextAlert.title} • ${DateUtils.formatDateTimeArabic(nextAlert.triggerAtMillis)}"
+                val nextItem = upcomingMonthItems.first()
+                "التالي: ${nextItem.title} • يستحق ${DateUtils.formatArabicDateShort(nextItem.dueDateMillis)}"
             }
             SettingsKeyCard(
                 icon = Icons.Rounded.Upcoming,
@@ -423,7 +427,7 @@ fun SettingsScreen(
 
     if (showUpcomingAlertsSheet) {
         UpcomingAlertsSheet(
-            alerts = state.upcomingAlerts,
+            items = upcomingMonthItems,
             currencySymbol = settings.currencySymbol,
             onDismiss = { showUpcomingAlertsSheet = false }
         )

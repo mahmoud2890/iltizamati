@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MonthCalcMode
 import com.example.data.model.ObligationCategory
-import com.example.notifications.ScheduledAlertPreview
+import com.example.notifications.UpcomingDueSummary
 import com.example.util.DateUtils
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -478,7 +478,7 @@ fun NotificationSettingsSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpcomingAlertsSheet(
-    alerts: List<ScheduledAlertPreview>,
+    items: List<UpcomingDueSummary>,
     currencySymbol: String,
     onDismiss: () -> Unit
 ) {
@@ -523,10 +523,10 @@ fun UpcomingAlertsSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (alerts.isEmpty()) {
-                            "لا توجد تنبيهات مجدولة حالياً"
+                        text = if (items.isEmpty()) {
+                            "لا توجد استحقاقات مجدولة خلال الشهر القادم"
                         } else {
-                            "${alerts.size} تنبيه تلقائي قادم مرتب حسب الموعد"
+                            "${items.size} استحقاق خلال الشهر القادم مرتب حسب الموعد"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -536,7 +536,7 @@ fun UpcomingAlertsSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            if (alerts.isEmpty()) {
+            if (items.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -557,12 +557,13 @@ fun UpcomingAlertsSheet(
                             modifier = Modifier.size(40.dp)
                         )
                         Text(
-                            text = "لا توجد تنبيهات قادمة حالياً",
+                            text = "لا توجد استحقاقات قادمة خلال الشهر القادم",
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "فعّل التذكير في الفواتير والأقساط والجمعيات لتظهر لك هنا مواعيد الإرسال القادمة.",
+                            text = "فعّل التذكير في الفواتير والأقساط والجمعيات لتظهر لك هنا استحقاقات الشهر القادم.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -571,7 +572,7 @@ fun UpcomingAlertsSheet(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    alerts.forEach { alert ->
+                    items.forEach { item ->
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -586,7 +587,7 @@ fun UpcomingAlertsSheet(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CategoryIconBadge(
-                                    category = ObligationCategory.fromKey(alert.categoryKey),
+                                    category = ObligationCategory.fromKey(item.categoryKey),
                                     size = 40.dp
                                 )
                                 Column(
@@ -594,19 +595,26 @@ fun UpcomingAlertsSheet(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = alert.title,
+                                        text = item.title,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${DateUtils.leadDaysLabel(alert.leadDays)} • ${DateUtils.formatDateTimeArabic(alert.triggerAtMillis)}",
+                                        text = "يستحق ${DateUtils.formatArabicDateShort(item.dueDateMillis)} • التذكير القادم: ${DateUtils.formatDateTimeArabic(item.nextTriggerAtMillis)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (item.leadDaysList.isNotEmpty()) {
+                                        Text(
+                                            text = "التذكيرات: ${item.leadDaysList.joinToString(" • ") { DateUtils.leadDaysLabel(it) }}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                                 Text(
-                                    text = DateUtils.formatCurrency(alert.amount, currencySymbol),
+                                    text = DateUtils.formatCurrency(item.amount, currencySymbol),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary

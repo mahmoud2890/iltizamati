@@ -807,10 +807,30 @@ private fun IltizamatiApp(
                                         )
                                     }
                                 } else {
-                                    viewModel.setAppLockEnabled(false)
-                                    hasUnlockedThisSession = true
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("تم إلغاء قفل التطبيق")
+                                    if (activity != null && AppLockHelper.canAuthenticate(context)) {
+                                        AppLockHelper.authenticate(
+                                            activity = activity,
+                                            title = "إلغاء قفل التطبيق",
+                                            subtitle = "تحقق بالبصمة أو رمز الجهاز لإلغاء الحماية",
+                                            onSuccess = {
+                                                viewModel.setAppLockEnabled(false)
+                                                hasUnlockedThisSession = true
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("تم إلغاء قفل التطبيق")
+                                                }
+                                            },
+                                            onError = { msg ->
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(msg)
+                                                }
+                                            }
+                                        )
+                                    } else {
+                                        viewModel.setAppLockEnabled(false)
+                                        hasUnlockedThisSession = true
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("تم إلغاء قفل التطبيق")
+                                        }
                                     }
                                 }
                             },

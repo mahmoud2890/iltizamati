@@ -21,6 +21,17 @@ data class ScheduledAlertPreview(
     val leadDays: Int
 )
 
+data class UpcomingDueSummary(
+    val key: String,
+    val obligationId: Long,
+    val title: String,
+    val categoryKey: String,
+    val amount: Double,
+    val dueDateMillis: Long,
+    val nextTriggerAtMillis: Long,
+    val leadDaysList: List<Int>
+)
+
 object ReminderScheduler {
     private const val PREFS_NAME = "iltizamati_alarm_registry"
     private const val KEY_REQUEST_CODES = "scheduled_request_codes"
@@ -102,6 +113,41 @@ object ReminderScheduler {
         }
 
         return alerts.sortedBy { it.triggerAtMillis }
+    }
+
+    /**
+     * Groups raw alarm triggers into one display entry per obligation due within the next 30 days,
+     * so multiple reminder lead days (e.g. 3d, 1d, 0d) do not inflate or duplicate the displayed list.
+     */
+    fun summarizeUpcomingMonth(
+        alerts: List<ScheduledAlertPreview>,
+        todayNoonMillis: Long = DateUtils.todayNoonMillis(),
+        daysAhead: Int = 30
+    ): List<UpcomingDueSummary> {
+        val minDue = DateUtils.addDaysNoon(todayNoonMillis, -1)
+        val maxDue = DateUtils.addDaysNoon(todayNoonMillis, daysAhead)
+        return alerts
+            .filter { alert ->
+                val normalizedDue = DateUtils.normalizeToNoon(alert.dueDateMillis)
+                normalizedDue in minDue..maxDue
+            }
+            .groupBy { alert ->
+                "${alert.obligationId}-${DateUtils.normalizeToNoon(alert.dueDateMillis)}"
+            }
+            .map { (key, groupAlerts) ->
+                val first = groupAlerts.minBy { it.triggerAtMillis }
+                UpcomingDueSummary(
+                    key = key,
+                    obligationId = first.obligationId,
+                    title = first.title,
+                    categoryKey = first.categoryKey,
+                    amount = first.amount,
+                    dueDateMillis = first.dueDateMillis,
+                    nextTriggerAtMillis = first.triggerAtMillis,
+                    leadDaysList = groupAlerts.map { it.leadDays }.distinct().sortedDescending()
+                )
+            }
+            .sortedWith(compareBy<UpcomingDueSummary> { it.dueDateMillis }.thenBy { it.title })
     }
 
     fun rescheduleAll(
