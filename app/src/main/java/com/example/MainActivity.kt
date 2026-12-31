@@ -687,7 +687,16 @@ private fun IltizamatiApp(
                                 },
                                 onTypeFilterChange = { viewModel.setHistoryTypeFilter(it) },
                                 onOpenGroup = { viewModel.openHistoryGroup(it) },
-                                onEditPayment = openHistoryPayment
+                                onEditPayment = openHistoryPayment,
+                                onMergeTitles = { sourceTitles, targetTitle ->
+                                    viewModel.mergeItemTitles(sourceTitles, targetTitle) { updatedCount ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                "تم توحيد المسميات بنجاح ($updatedCount دفعة)"
+                                            )
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
@@ -918,6 +927,7 @@ private fun IltizamatiApp(
             currency = state.settings.currencySymbol,
             isCurrentCycle = state.isCurrentCycle,
             cycleStartMillis = state.selectedCycleRange.startMillis,
+            recentPayments = state.allPayments,
             onDismiss = { showQuickExpenseSheet = false },
             onSave = { record ->
                 viewModel.recordPayment(record)

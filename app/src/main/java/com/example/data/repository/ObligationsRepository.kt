@@ -258,6 +258,13 @@ class ObligationsRepository(
         deletePaymentWithSnapshot(id)
     }
 
+    suspend fun mergePaymentTitles(sourceTitles: List<String>, targetTitle: String): Int {
+        val cleanedTarget = targetTitle.trim()
+        val cleanedSources = sourceTitles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanedTarget.isEmpty() || cleanedSources.isEmpty()) return 0
+        return paymentDao.renameTitles(cleanedSources, cleanedTarget)
+    }
+
     suspend fun restoreDeletedSnapshot(snapshot: UndoDeleteSnapshot) {
         db.withTransaction {
             when (snapshot) {

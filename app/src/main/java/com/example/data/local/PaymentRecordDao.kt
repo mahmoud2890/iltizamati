@@ -44,4 +44,7 @@ interface PaymentRecordDao {
             "AND periodYear = :year AND periodMonth = :month"
     )
     suspend fun deleteForObligationPeriod(obligationId: Long, year: Int, month: Int)
+
+    @Query("UPDATE payment_records SET obligationTitle = :targetTitle WHERE obligationTitle IN (:sourceTitles)")
+    suspend fun renameTitles(sourceTitles: List<String>, targetTitle: String): Int
 }

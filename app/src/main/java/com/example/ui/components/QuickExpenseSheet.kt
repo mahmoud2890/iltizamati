@@ -53,6 +53,7 @@ import com.example.data.local.PaymentRecordEntity
 import com.example.data.model.GroupIconOption
 import com.example.data.model.ObligationCategory
 import com.example.data.model.PaymentMethod
+import com.example.util.ArabicTextUtils
 import com.example.util.DateUtils
 import com.example.util.YearMonthKey
 import java.util.Calendar
@@ -67,6 +68,7 @@ fun QuickExpenseSheet(
     currency: String,
     isCurrentCycle: Boolean = true,
     cycleStartMillis: Long = DateUtils.dateToNoonMillis(selectedMonth.year, selectedMonth.month, 1),
+    recentPayments: List<PaymentRecordEntity> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (PaymentRecordEntity) -> Unit,
     onDelete: ((Long) -> Unit)? = null
@@ -107,14 +109,28 @@ fun QuickExpenseSheet(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val quickPresets = listOf(
-        "أكل ومطاعم",
-        "مشروبات وكافيه",
-        "سوبرماركت",
-        "خضار وفواكه",
-        "مواصلات وبنزين",
-        "صيانة منزلية"
-    )
+    val quickPresets = remember {
+        listOf(
+            "أكل ومطاعم",
+            "مشروبات وكافيه",
+            "سوبرماركت",
+            "خضار وفواكه",
+            "مواصلات وبنزين",
+            "صيانة منزلية"
+        )
+    }
+    val suggestions = remember(recentPayments, groupId, title) {
+        ArabicTextUtils.buildSuggestions(
+            payments = recentPayments,
+            preferredGroupId = groupId,
+            query = title,
+            fallbackPresets = quickPresets,
+            maxCount = 10
+        )
+    }
+    val hasHistorySuggestions = remember(recentPayments, groupId) {
+        recentPayments.any { it.obligationTitle.isNotBlank() }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -197,22 +213,30 @@ fun QuickExpenseSheet(
                 }
             }
 
-            // Quick preset chips
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "اختيار سريع",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(quickPresets) { preset ->
-                        FilterChip(
-                            selected = title == preset,
-                            onClick = {
-                                title = preset
-                                errorMsg = null
-                            },
-                            label = { Text(preset) }
-                        )
+            // Smart suggestion chips from past entries + quick presets
+            if (suggestions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (hasHistorySuggestions && title.isNotBlank()) {
+                            "اقتراحات مطابقة لتوحيد المسمى"
+                        } else if (hasHistorySuggestions) {
+                            "اختيارات سريعة من مدفوعاتك السابقة"
+                        } else {
+                            "اختيار سريع"
+                        },
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(suggestions, key = { it }) { preset ->
+                            FilterChip(
+                                selected = ArabicTextUtils.normalize(title) == ArabicTextUtils.normalize(preset),
+                                onClick = {
+                                    title = preset
+                                    errorMsg = null
+                                },
+                                label = { Text(preset) }
+                            )
+                        }
                     }
                 }
             }

@@ -16,18 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Upcoming
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,14 +45,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
-import com.example.data.model.DarkModePref
 import com.example.data.model.MonthCalcMode
+import com.example.notifications.ReminderScheduler
+import com.example.ui.components.AppSettingsHubSheet
 import com.example.ui.components.BackupManagementSheet
 import com.example.ui.components.CurrencyBudgetSheet
 import com.example.ui.components.FinancialMonthSheet
 import com.example.ui.components.NotificationSettingsSheet
 import com.example.ui.components.UpcomingAlertsSheet
-import com.example.notifications.ReminderScheduler
 import com.example.ui.viewmodel.AppUiState
 import com.example.util.DateUtils
 
@@ -89,8 +84,21 @@ fun SettingsScreen(
     var showUpcomingAlertsSheet by remember { mutableStateOf(false) }
     var showCurrencyBudgetSheet by remember { mutableStateOf(false) }
     var showBackupSheet by remember { mutableStateOf(false) }
+    var showAppSettingsHub by remember { mutableStateOf(false) }
     val upcomingMonthItems = remember(state.upcomingAlerts) {
         ReminderScheduler.summarizeUpcomingMonth(state.upcomingAlerts)
+    }
+    val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+    val backupOverdue = settings.backupReminderEnabled && (
+        settings.lastBackupTimestampMillis == 0L ||
+            (System.currentTimeMillis() - settings.lastBackupTimestampMillis) > thirtyDaysMs
+        )
+    val currentCyclePreview = remember(settings.monthStartDay) {
+        DateUtils.cycleRange(
+            DateUtils.currentCycleKey(settings.monthStartDay),
+            settings.monthStartDay,
+            MonthCalcMode.CALENDAR
+        ).labelArabic(settings.monthStartDay)
     }
 
     LazyColumn(
@@ -168,22 +176,23 @@ fun SettingsScreen(
             }
         }
 
-        // Financial Month Start Day Interactive Key
+        // Upcoming Scheduled Alerts Interactive Key
         item {
-            val currentCyclePreview = remember(settings.monthStartDay) {
-                DateUtils.cycleRange(
-                    DateUtils.currentCycleKey(settings.monthStartDay),
-                    settings.monthStartDay,
-                    MonthCalcMode.CALENDAR
-                ).labelArabic(settings.monthStartDay)
+            val count = upcomingMonthItems.size
+            val totalDue = remember(upcomingMonthItems) { upcomingMonthItems.sumOf { it.amount } }
+            val alertsSubtitle = if (count == 0) {
+                "لا توجد استحقاقات مجدولة خلال الشهر القادم"
+            } else {
+                val nextItem = upcomingMonthItems.first()
+                "الإجمالي: ${DateUtils.formatCurrency(totalDue, settings.currencySymbol)} • التالي: ${nextItem.title}"
             }
             SettingsKeyCard(
-                icon = Icons.Rounded.CalendarMonth,
-                title = "بداية الشهر المالي",
-                subtitle = "الدورة الحالية: $currentCyclePreview",
-                badgeText = "يوم ${settings.monthStartDay}",
-                onClick = { showFinancialMonthSheet = true },
-                testTag = "settings_financial_month_key"
+                icon = Icons.Rounded.Upcoming,
+                title = "التنبيهات القادمة المجدولة",
+                subtitle = alertsSubtitle,
+                badgeText = if (count > 0) "$count" else null,
+                onClick = { showUpcomingAlertsSheet = true },
+                testTag = "settings_upcoming_alerts_key"
             )
         }
 
@@ -211,124 +220,15 @@ fun SettingsScreen(
             )
         }
 
-        // Upcoming Scheduled Alerts Interactive Key
-        item {
-            val count = upcomingMonthItems.size
-            val alertsSubtitle = if (count == 0) {
-                "لا توجد استحقاقات مجدولة خلال الشهر القادم"
-            } else {
-                val nextItem = upcomingMonthItems.first()
-                "التالي: ${nextItem.title} • يستحق ${DateUtils.formatArabicDateShort(nextItem.dueDateMillis)}"
-            }
-            SettingsKeyCard(
-                icon = Icons.Rounded.Upcoming,
-                title = "التنبيهات القادمة المجدولة",
-                subtitle = alertsSubtitle,
-                badgeText = if (count > 0) "$count" else null,
-                onClick = { showUpcomingAlertsSheet = true },
-                testTag = "settings_upcoming_alerts_key"
-            )
-        }
-
-        // Currency & Budget Interactive Key
-        item {
-            val incomeSummary = if (settings.monthlyIncome > 0.0) {
-                "الدخل: ${DateUtils.formatCurrency(settings.monthlyIncome, settings.currencySymbol)}"
-            } else {
-                "الدخل غير محدد"
-            }
-            SettingsKeyCard(
-                icon = Icons.Rounded.AccountBalanceWallet,
-                title = "العملة والميزانية",
-                subtitle = "العملة: ${settings.currencySymbol} • $incomeSummary",
-                badgeText = settings.currencySymbol,
-                onClick = { showCurrencyBudgetSheet = true },
-                testTag = "settings_currency_budget_key"
-            )
-        }
-
-        // Compact Appearance Card
-        item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "المظهر",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DarkModePref.entries.forEach { pref ->
-                            FilterChip(
-                                selected = settings.darkModePref == pref.name,
-                                onClick = { onSelectDarkMode(pref.name) },
-                                label = { Text(pref.titleAr) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // App Lock (Biometric / Device Lock) Interactive Key
+        // Consolidated App Settings Key
         item {
             SettingsKeyCard(
-                icon = Icons.Rounded.Lock,
-                title = "قفل التطبيق بالبصمة",
-                subtitle = if (settings.appLockEnabled) {
-                    "مفعّل • يطلب التحقق عند فتح التطبيق"
-                } else {
-                    "احمِ بياناتك المالية ببصمة الإصبع أو قفل الجهاز"
-                },
-                trailingContent = {
-                    Switch(
-                        checked = settings.appLockEnabled,
-                        onCheckedChange = onToggleAppLock
-                    )
-                },
-                onClick = { onToggleAppLock(!settings.appLockEnabled) },
-                testTag = "settings_app_lock_key"
-            )
-        }
-
-        // Backup & Restore Interactive Key
-        item {
-            val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
-            val backupOverdue = settings.backupReminderEnabled && (
-                settings.lastBackupTimestampMillis == 0L ||
-                    (System.currentTimeMillis() - settings.lastBackupTimestampMillis) > thirtyDaysMs
-                )
-            val backupSubtitle = when {
-                settings.lastBackupTimestampMillis > 0L ->
-                    "آخر نسخة: ${DateUtils.formatArabicDate(settings.lastBackupTimestampMillis)}"
-                else -> "تصدير / استعادة ملف إكسل (CSV)"
-            }
-            SettingsKeyCard(
-                icon = Icons.Rounded.Backup,
-                title = "النسخ الاحتياطي ونقل البيانات",
-                subtitle = backupSubtitle,
+                icon = Icons.Rounded.Settings,
+                title = "إعدادات التطبيق",
+                subtitle = "الشهر المالي، العملة، المظهر، البصمة، والنسخ الاحتياطي",
                 badgeText = if (backupOverdue) "تذكير" else null,
-                onClick = { showBackupSheet = true },
-                testTag = "settings_backup_key"
+                onClick = { showAppSettingsHub = true },
+                testTag = "settings_app_settings_key"
             )
         }
 
@@ -447,6 +347,25 @@ fun SettingsScreen(
                 showCurrencyBudgetSheet = false
             },
             onDismiss = { showCurrencyBudgetSheet = false }
+        )
+    }
+
+    if (showAppSettingsHub) {
+        AppSettingsHubSheet(
+            monthStartDay = settings.monthStartDay,
+            currentCyclePreview = currentCyclePreview,
+            currencySymbol = settings.currencySymbol,
+            monthlyIncome = settings.monthlyIncome,
+            darkModePref = settings.darkModePref,
+            appLockEnabled = settings.appLockEnabled,
+            lastBackupTimestampMillis = settings.lastBackupTimestampMillis,
+            backupOverdue = backupOverdue,
+            onOpenFinancialMonth = { showFinancialMonthSheet = true },
+            onOpenCurrencyBudget = { showCurrencyBudgetSheet = true },
+            onSelectDarkMode = onSelectDarkMode,
+            onToggleAppLock = onToggleAppLock,
+            onOpenBackup = { showBackupSheet = true },
+            onDismiss = { showAppSettingsHub = false }
         )
     }
 

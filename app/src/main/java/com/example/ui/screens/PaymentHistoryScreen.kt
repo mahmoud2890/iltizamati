@@ -20,13 +20,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.ManageSearch
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,7 +54,9 @@ import com.example.data.model.ObligationCategory
 import com.example.data.model.PaymentMethod
 import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.CustomDateRangeDialog
+import com.example.ui.components.HistoryFilterSheet
 import com.example.ui.components.InfoStatTile
+import com.example.ui.components.ItemLookupSheet
 import com.example.ui.components.PunctualityPill
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.EmeraldPrimary
@@ -73,10 +77,44 @@ fun PaymentHistoryScreen(
     onTypeFilterChange: (HistoryTypeFilter) -> Unit,
     onOpenGroup: (String) -> Unit,
     onEditPayment: (PaymentRecordEntity) -> Unit,
+    onMergeTitles: (sourceTitles: List<String>, targetTitle: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val currency = state.settings.currencySymbol
     var showRangePicker by remember { mutableStateOf(false) }
+    var showItemLookupSheet by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+
+    val activeFilterCount = remember(
+        state.historyTypeFilter,
+        state.historyPeriodFilter,
+        state.historyCategoryFilter
+    ) {
+        var c = 0
+        if (state.historyTypeFilter != HistoryTypeFilter.ALL) c++
+        if (state.historyPeriodFilter != HistoryPeriodFilter.ALL) c++
+        if (state.historyCategoryFilter != null) c++
+        c
+    }
+    val filterSummarySubtitle = remember(
+        state.historyTypeFilter,
+        state.historyPeriodFilter,
+        state.historyCustomRange,
+        state.historyCategoryFilter
+    ) {
+        val parts = mutableListOf<String>()
+        if (state.historyTypeFilter != HistoryTypeFilter.ALL) {
+            parts.add(state.historyTypeFilter.titleAr)
+        }
+        val periodLabel = if (state.historyPeriodFilter == HistoryPeriodFilter.CUSTOM && state.historyCustomRange != null) {
+            state.historyCustomRange.labelArabic()
+        } else if (state.historyPeriodFilter != HistoryPeriodFilter.ALL) {
+            state.historyPeriodFilter.titleAr
+        } else null
+        if (periodLabel != null) parts.add(periodLabel)
+        state.historyCategoryFilter?.let { parts.add(it.shortTitleAr) }
+        if (parts.isEmpty()) "الكل • جميع الفترات" else parts.joinToString(" • ")
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -121,7 +159,7 @@ fun PaymentHistoryScreen(
             }
         }
 
-        // Search input
+        // Search input with quick clear button
         item {
             OutlinedTextField(
                 value = state.historySearchQuery,
@@ -133,122 +171,168 @@ fun PaymentHistoryScreen(
                         contentDescription = "بحث"
                     )
                 },
+                trailingIcon = if (state.historySearchQuery.isNotEmpty()) {
+                    {
+                        IconButton(
+                            onClick = { onSearchChange("") },
+                            modifier = Modifier.testTag("history_clear_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "مسح البحث"
+                            )
+                        }
+                    }
+                } else null,
+                supportingText = if (state.historySearchQuery.isNotBlank()) {
+                    { Text("${state.filteredPayments.size} نتيجة مطابقة") }
+                } else null,
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
-        // Entry Type filter chips (Scheduled vs Flexible)
+        // Compact 2-column action keys: Item Lookup/Merge & Filter Sheet
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(HistoryTypeFilter.entries) { typeFilter ->
-                    FilterChip(
-                        selected = state.historyTypeFilter == typeFilter,
-                        onClick = { onTypeFilterChange(typeFilter) },
-                        label = { Text(typeFilter.titleAr) }
-                    )
-                }
-            }
-        }
-
-        // Period chips
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(HistoryPeriodFilter.entries) { period ->
-                    val isCustom = period == HistoryPeriodFilter.CUSTOM
-                    val selected = state.historyPeriodFilter == period
-                    val chipLabel = if (isCustom && selected && state.historyCustomRange != null) {
-                        state.historyCustomRange.labelArabic()
-                    } else {
-                        period.titleAr
-                    }
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            if (isCustom) {
-                                showRangePicker = true
-                            } else {
-                                onPeriodFilterChange(period)
-                            }
-                        },
-                        label = { Text(chipLabel, maxLines = 1) },
-                        leadingIcon = if (isCustom) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.CalendarMonth,
-                                    contentDescription = "اختيار فترة مخصصة",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        } else null,
-                        modifier = if (isCustom) Modifier.testTag("history_custom_range_chip") else Modifier
-                    )
-                }
-            }
-        }
-
-        if (state.historyPeriodFilter == HistoryPeriodFilter.CUSTOM && state.historyCustomRange != null) {
-            item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Surface(
-                    onClick = { showRangePicker = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    onClick = { showItemLookupSheet = true },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 1.dp,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("history_custom_range_banner")
+                        .weight(1f)
+                        .testTag("history_item_lookup_key")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f)),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.CalendarMonth,
+                                imageVector = Icons.Rounded.ManageSearch,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = "سجل بند / دمج",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "الفترة المختارة: ${state.historyCustomRange.labelArabic()}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                text = "كل دفعات البند",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "تعديل الفترة",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
-            }
-        }
 
-        // Category filter chips
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = state.historyCategoryFilter == null,
-                        onClick = { onCategoryFilterChange(null) },
-                        label = { Text("الكل") }
-                    )
-                }
-                items(ObligationCategory.entries) { cat ->
-                    FilterChip(
-                        selected = state.historyCategoryFilter == cat,
-                        onClick = { onCategoryFilterChange(cat) },
-                        label = { Text(cat.shortTitleAr) }
-                    )
+                Surface(
+                    onClick = { showFilterSheet = true },
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (activeFilterCount > 0) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (activeFilterCount > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("history_filter_key")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FilterList,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "تصفية العرض",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (activeFilterCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primary
+                                    ) {
+                                        Text(
+                                            text = "$activeFilterCount",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = filterSummarySubtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -345,6 +429,40 @@ fun PaymentHistoryScreen(
                 onCustomRangeSelected(startMillis, endMillis)
                 showRangePicker = false
             }
+        )
+    }
+
+    if (showItemLookupSheet) {
+        ItemLookupSheet(
+            allPayments = state.allPayments,
+            monthStartDay = state.settings.monthStartDay,
+            currencySymbol = currency,
+            onEditPayment = { record ->
+                showItemLookupSheet = false
+                onEditPayment(record)
+            },
+            onMergeTitles = onMergeTitles,
+            onDismiss = { showItemLookupSheet = false }
+        )
+    }
+
+    if (showFilterSheet) {
+        HistoryFilterSheet(
+            typeFilter = state.historyTypeFilter,
+            periodFilter = state.historyPeriodFilter,
+            customRange = state.historyCustomRange,
+            categoryFilter = state.historyCategoryFilter,
+            showCategoryFilter = true,
+            onTypeFilterChange = onTypeFilterChange,
+            onPeriodFilterChange = onPeriodFilterChange,
+            onOpenCustomRange = { showRangePicker = true },
+            onCategoryFilterChange = onCategoryFilterChange,
+            onResetAll = {
+                onTypeFilterChange(HistoryTypeFilter.ALL)
+                onPeriodFilterChange(HistoryPeriodFilter.ALL)
+                onCategoryFilterChange(null)
+            },
+            onDismiss = { showFilterSheet = false }
         )
     }
 }

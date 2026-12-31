@@ -15,6 +15,7 @@ import com.example.data.repository.ObligationsRepository
 import com.example.data.repository.UndoDeleteSnapshot
 import com.example.notifications.ReminderScheduler
 import com.example.notifications.ScheduledAlertPreview
+import com.example.util.ArabicTextUtils
 import com.example.util.BackupPayload
 import com.example.util.CycleRange
 import com.example.util.DateUtils
@@ -521,6 +522,17 @@ class MainViewModel(
         }
     }
 
+    fun mergeItemTitles(
+        sourceTitles: List<String>,
+        targetTitle: String,
+        onDone: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val updated = repository.mergePaymentTitles(sourceTitles, targetTitle)
+            onDone(updated)
+        }
+    }
+
     private fun buildState(
         groups: List<ObligationGroupEntity>,
         obligations: List<ObligationEntity>,
@@ -668,8 +680,8 @@ class MainViewModel(
                     filter.historyCustomRange?.contains(record.paidDateMillis) ?: true
             }
             val searchOk = query.isEmpty() ||
-                record.obligationTitle.lowercase().contains(query) ||
-                record.notes.lowercase().contains(query)
+                ArabicTextUtils.matches(record.obligationTitle, query) ||
+                ArabicTextUtils.matches(record.notes, query)
             typeOk && catOk && periodOk && searchOk
         }
         val historyTotalPaid = filteredPayments.sumOf { it.amountPaid }
