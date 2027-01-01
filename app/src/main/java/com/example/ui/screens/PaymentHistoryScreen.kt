@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import com.example.data.model.ObligationCategory
 import com.example.data.model.PaymentMethod
 import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.CustomDateRangeDialog
+import com.example.ui.components.FilteredPaymentsSheet
 import com.example.ui.components.HistoryFilterSheet
 import com.example.ui.components.InfoStatTile
 import com.example.ui.components.ItemLookupSheet
@@ -84,7 +86,17 @@ fun PaymentHistoryScreen(
     var showRangePicker by remember { mutableStateOf(false) }
     var showItemLookupSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    var showTotalBreakdownSheet by remember { mutableStateOf(false) }
+    // Keep TextField state synchronous on the UI thread to prevent IME/cursor reversal from async flowOn(Dispatchers.Default)
+    var localSearchQuery by remember { mutableStateOf(state.historySearchQuery) }
 
+    val activePeriodLabel = remember(state.historyPeriodFilter, state.historyCustomRange) {
+        if (state.historyPeriodFilter == HistoryPeriodFilter.CUSTOM && state.historyCustomRange != null) {
+            state.historyCustomRange.labelArabic()
+        } else {
+            state.historyPeriodFilter.titleAr
+        }
+    }
     val activeFilterCount = remember(
         state.historyTypeFilter,
         state.historyPeriodFilter,
@@ -92,28 +104,24 @@ fun PaymentHistoryScreen(
     ) {
         var c = 0
         if (state.historyTypeFilter != HistoryTypeFilter.ALL) c++
-        if (state.historyPeriodFilter != HistoryPeriodFilter.ALL) c++
+        if (state.historyPeriodFilter != HistoryPeriodFilter.THIS_MONTH) c++
         if (state.historyCategoryFilter != null) c++
         c
     }
     val filterSummarySubtitle = remember(
         state.historyTypeFilter,
-        state.historyPeriodFilter,
-        state.historyCustomRange,
+        activePeriodLabel,
         state.historyCategoryFilter
     ) {
         val parts = mutableListOf<String>()
         if (state.historyTypeFilter != HistoryTypeFilter.ALL) {
             parts.add(state.historyTypeFilter.titleAr)
+        } else {
+            parts.add("الكل")
         }
-        val periodLabel = if (state.historyPeriodFilter == HistoryPeriodFilter.CUSTOM && state.historyCustomRange != null) {
-            state.historyCustomRange.labelArabic()
-        } else if (state.historyPeriodFilter != HistoryPeriodFilter.ALL) {
-            state.historyPeriodFilter.titleAr
-        } else null
-        if (periodLabel != null) parts.add(periodLabel)
+        parts.add(activePeriodLabel)
         state.historyCategoryFilter?.let { parts.add(it.shortTitleAr) }
-        if (parts.isEmpty()) "الكل • جميع الفترات" else parts.joinToString(" • ")
+        parts.joinToString(" • ")
     }
 
     LazyColumn(
@@ -146,8 +154,13 @@ fun PaymentHistoryScreen(
                     title = "إجمالي المدفوع",
                     value = DateUtils.formatCurrency(state.historyTotalPaid, currency),
                     accent = EmeraldPrimary,
-                    subtitle = "${state.filteredPayments.size} عملية",
-                    modifier = Modifier.weight(1.3f)
+                    subtitle = "${state.filteredPayments.size} عملية • $activePeriodLabel",
+                    onClick = if (state.filteredPayments.isNotEmpty()) {
+                        { showTotalBreakdownSheet = true }
+                    } else null,
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .testTag("history_total_paid_key")
                 )
                 InfoStatTile(
                     title = "الالتزام بالموعد",
@@ -160,10 +173,13 @@ fun PaymentHistoryScreen(
         }
 
         // Search input with quick clear button
-        item {
+        item(key = "history_search_field") {
             OutlinedTextField(
-                value = state.historySearchQuery,
-                onValueChange = onSearchChange,
+                value = localSearchQuery,
+                onValueChange = { updated ->
+                    localSearchQuery = updated
+                    onSearchChange(updated)
+                },
                 placeholder = { Text("ابحث باسم البند أو ملاحظة...") },
                 leadingIcon = {
                     Icon(
@@ -171,10 +187,13 @@ fun PaymentHistoryScreen(
                         contentDescription = "بحث"
                     )
                 },
-                trailingIcon = if (state.historySearchQuery.isNotEmpty()) {
+                trailingIcon = if (localSearchQuery.isNotEmpty()) {
                     {
                         IconButton(
-                            onClick = { onSearchChange("") },
+                            onClick = {
+                                localSearchQuery = ""
+                                onSearchChange("")
+                            },
                             modifier = Modifier.testTag("history_clear_search_button")
                         ) {
                             Icon(
@@ -184,7 +203,7 @@ fun PaymentHistoryScreen(
                         }
                     }
                 } else null,
-                supportingText = if (state.historySearchQuery.isNotBlank()) {
+                supportingText = if (localSearchQuery.isNotBlank()) {
                     { Text("${state.filteredPayments.size} نتيجة مطابقة") }
                 } else null,
                 singleLine = true,
@@ -395,11 +414,24 @@ fun PaymentHistoryScreen(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "عند تسجيل دفع أي بند، سيظهر داخل مفتاحه بتفاصيل المبلغ وتاريخ الاستحقاق والدفع الفعلي.",
+                            text = if (localSearchQuery.isNotBlank() && state.historyPeriodFilter != HistoryPeriodFilter.ALL) {
+                                "لا توجد نتائج لـ \"$localSearchQuery\" خلال $activePeriodLabel."
+                            } else {
+                                "عند تسجيل دفع أي بند، سيظهر داخل مفتاحه بتفاصيل المبلغ وتاريخ الاستحقاق والدفع الفعلي."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
+                        if (localSearchQuery.isNotBlank() && state.historyPeriodFilter != HistoryPeriodFilter.ALL) {
+                            OutlinedButton(
+                                onClick = { onPeriodFilterChange(HistoryPeriodFilter.ALL) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.testTag("history_search_all_periods_button")
+                            ) {
+                                Text("بحث في كل الفترات")
+                            }
+                        }
                     }
                 }
             }
@@ -415,6 +447,7 @@ fun PaymentHistoryScreen(
                 PaymentRecordCard(
                     record = record,
                     currency = currency,
+                    monthStartDay = state.settings.monthStartDay,
                     onClick = { onEditPayment(record) }
                 )
             }
@@ -459,10 +492,29 @@ fun PaymentHistoryScreen(
             onCategoryFilterChange = onCategoryFilterChange,
             onResetAll = {
                 onTypeFilterChange(HistoryTypeFilter.ALL)
-                onPeriodFilterChange(HistoryPeriodFilter.ALL)
+                onPeriodFilterChange(HistoryPeriodFilter.THIS_MONTH)
                 onCategoryFilterChange(null)
             },
             onDismiss = { showFilterSheet = false }
+        )
+    }
+
+    if (showTotalBreakdownSheet) {
+        val trimmedQuery = localSearchQuery.trim()
+        FilteredPaymentsSheet(
+            title = if (trimmedQuery.isNotEmpty()) "تفاصيل: $trimmedQuery" else "تفاصيل إجمالي المدفوع",
+            subtitle = if (trimmedQuery.isNotEmpty()) {
+                "نتائج البحث المطابقة • $filterSummarySubtitle"
+            } else {
+                filterSummarySubtitle
+            },
+            payments = state.filteredPayments,
+            currencySymbol = currency,
+            onEditPayment = { record ->
+                showTotalBreakdownSheet = false
+                onEditPayment(record)
+            },
+            onDismiss = { showTotalBreakdownSheet = false }
         )
     }
 }
@@ -599,11 +651,21 @@ private fun HistoryGroupKeyTile(
 internal fun PaymentRecordCard(
     record: PaymentRecordEntity,
     currency: String,
+    monthStartDay: Int = 1,
     onClick: () -> Unit
 ) {
     val category = ObligationCategory.fromKey(record.category)
     val method = PaymentMethod.fromKey(record.paymentMethod)
     val (punctLabel, punctDiff) = DateUtils.punctualityLabel(record.dueDateMillis, record.paidDateMillis)
+    val paidCycle = DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
+    val dueCycle = DateUtils.cycleKeyForDate(record.dueDateMillis, monthStartDay)
+    val crossCycleNote = if (!record.isFlexible && paidCycle != dueCycle) {
+        if (paidCycle < dueCycle) {
+            "دُفع مبكراً لاستحقاق ${dueCycle.labelArabic()}"
+        } else {
+            "تسوية لاستحقاق ${dueCycle.labelArabic()}"
+        }
+    } else null
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -729,6 +791,20 @@ internal fun PaymentRecordCard(
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                if (crossCycleNote != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                    ) {
+                        Text(
+                            text = crossCycleNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }

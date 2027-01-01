@@ -58,7 +58,7 @@ fun HistoryFilterSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val hasActiveFilter = typeFilter != HistoryTypeFilter.ALL ||
-        periodFilter != HistoryPeriodFilter.ALL ||
+        periodFilter != HistoryPeriodFilter.THIS_MONTH ||
         (showCategoryFilter && categoryFilter != null)
 
     ModalBottomSheet(

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,29 +73,31 @@ fun HistoryGroupDetailScreen(
     val accent = Color(card.colorValue)
     var showRangePicker by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    // Keep TextField state synchronous on the UI thread to prevent IME/cursor reversal from async flowOn(Dispatchers.Default)
+    var localSearchQuery by remember { mutableStateOf(state.historySearchQuery) }
 
+    val activePeriodLabel = remember(state.historyPeriodFilter, state.historyCustomRange) {
+        if (state.historyPeriodFilter == HistoryPeriodFilter.CUSTOM && state.historyCustomRange != null) {
+            state.historyCustomRange.labelArabic()
+        } else {
+            state.historyPeriodFilter.titleAr
+        }
+    }
     val activeFilterCount = remember(state.historyTypeFilter, state.historyPeriodFilter) {
         var c = 0
         if (state.historyTypeFilter != HistoryTypeFilter.ALL) c++
-        if (state.historyPeriodFilter != HistoryPeriodFilter.ALL) c++
+        if (state.historyPeriodFilter != HistoryPeriodFilter.THIS_MONTH) c++
         c
     }
-    val filterSummarySubtitle = remember(
-        state.historyTypeFilter,
-        state.historyPeriodFilter,
-        state.historyCustomRange
-    ) {
+    val filterSummarySubtitle = remember(state.historyTypeFilter, activePeriodLabel) {
         val parts = mutableListOf<String>()
         if (state.historyTypeFilter != HistoryTypeFilter.ALL) {
             parts.add(state.historyTypeFilter.titleAr)
+        } else {
+            parts.add("الكل")
         }
-        val periodLabel = if (state.historyPeriodFilter == HistoryPeriodFilter.CUSTOM && state.historyCustomRange != null) {
-            state.historyCustomRange.labelArabic()
-        } else if (state.historyPeriodFilter != HistoryPeriodFilter.ALL) {
-            state.historyPeriodFilter.titleAr
-        } else null
-        if (periodLabel != null) parts.add(periodLabel)
-        if (parts.isEmpty()) "الكل • جميع الفترات" else parts.joinToString(" • ")
+        parts.add(activePeriodLabel)
+        parts.joinToString(" • ")
     }
 
     LazyColumn(
@@ -220,10 +223,13 @@ fun HistoryGroupDetailScreen(
         }
 
         // Search input with quick clear button
-        item {
+        item(key = "history_group_search_field") {
             OutlinedTextField(
-                value = state.historySearchQuery,
-                onValueChange = onSearchChange,
+                value = localSearchQuery,
+                onValueChange = { updated ->
+                    localSearchQuery = updated
+                    onSearchChange(updated)
+                },
                 placeholder = { Text("ابحث داخل ${card.name}...") },
                 leadingIcon = {
                     Icon(
@@ -231,9 +237,12 @@ fun HistoryGroupDetailScreen(
                         contentDescription = "بحث"
                     )
                 },
-                trailingIcon = if (state.historySearchQuery.isNotEmpty()) {
+                trailingIcon = if (localSearchQuery.isNotEmpty()) {
                     {
-                        IconButton(onClick = { onSearchChange("") }) {
+                        IconButton(onClick = {
+                            localSearchQuery = ""
+                            onSearchChange("")
+                        }) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "مسح البحث"
@@ -241,7 +250,7 @@ fun HistoryGroupDetailScreen(
                         }
                     }
                 } else null,
-                supportingText = if (state.historySearchQuery.isNotBlank()) {
+                supportingText = if (localSearchQuery.isNotBlank()) {
                     { Text("${card.payments.size} نتيجة مطابقة") }
                 } else null,
                 singleLine = true,
@@ -367,11 +376,23 @@ fun HistoryGroupDetailScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "غيّر الفترة الزمنية أو أضف مدفوعات جديدة داخل هذا المفتاح من صفحة التزاماتي.",
+                            text = if (localSearchQuery.isNotBlank() && state.historyPeriodFilter != HistoryPeriodFilter.ALL) {
+                                "لا توجد نتائج لـ \"$localSearchQuery\" خلال $activePeriodLabel."
+                            } else {
+                                "غيّر الفترة الزمنية أو أضف مدفوعات جديدة داخل هذا المفتاح من صفحة التزاماتي."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
+                        if (localSearchQuery.isNotBlank() && state.historyPeriodFilter != HistoryPeriodFilter.ALL) {
+                            OutlinedButton(
+                                onClick = { onPeriodFilterChange(HistoryPeriodFilter.ALL) },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("بحث في كل الفترات")
+                            }
+                        }
                     }
                 }
             }
@@ -380,6 +401,7 @@ fun HistoryGroupDetailScreen(
                 PaymentRecordCard(
                     record = record,
                     currency = currency,
+                    monthStartDay = state.settings.monthStartDay,
                     onClick = { onEditPayment(record) }
                 )
             }
@@ -408,7 +430,7 @@ fun HistoryGroupDetailScreen(
             onOpenCustomRange = { showRangePicker = true },
             onResetAll = {
                 onTypeFilterChange(HistoryTypeFilter.ALL)
-                onPeriodFilterChange(HistoryPeriodFilter.ALL)
+                onPeriodFilterChange(HistoryPeriodFilter.THIS_MONTH)
             },
             onDismiss = { showFilterSheet = false }
         )

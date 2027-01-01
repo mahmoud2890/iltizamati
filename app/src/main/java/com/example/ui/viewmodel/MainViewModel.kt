@@ -39,10 +39,10 @@ enum class AnalyticsPeriod(val titleAr: String, val monthsCount: Int?) {
 }
 
 enum class HistoryPeriodFilter(val titleAr: String) {
-    ALL("الكل"),
     THIS_MONTH("هذا الشهر"),
     LAST_3("آخر 3 شهور"),
     LAST_6("آخر 6 شهور"),
+    ALL("الكل"),
     CUSTOM("فترة مخصصة")
 }
 
@@ -217,7 +217,7 @@ data class AppUiState(
     val filteredPayments: List<PaymentRecordEntity> = emptyList(),
     val historySearchQuery: String = "",
     val historyCategoryFilter: ObligationCategory? = null,
-    val historyPeriodFilter: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val historyPeriodFilter: HistoryPeriodFilter = HistoryPeriodFilter.THIS_MONTH,
     val historyCustomRange: CustomDateRange? = null,
     val historyTypeFilter: HistoryTypeFilter = HistoryTypeFilter.ALL,
     val historyTotalPaid: Double = 0.0,
@@ -243,7 +243,7 @@ private data class FilterState(
     val selectedHistoryGroupKey: String? = null,
     val historySearch: String = "",
     val historyCategory: ObligationCategory? = null,
-    val historyPeriod: HistoryPeriodFilter = HistoryPeriodFilter.ALL,
+    val historyPeriod: HistoryPeriodFilter = HistoryPeriodFilter.THIS_MONTH,
     val historyCustomRange: CustomDateRange? = null,
     val historyType: HistoryTypeFilter = HistoryTypeFilter.ALL,
     val analyticsPeriod: AnalyticsPeriod = AnalyticsPeriod.MONTHS_6,
@@ -666,11 +666,8 @@ class MainViewModel(
             }
             val catOk = filter.historyCategory == null ||
                 ObligationCategory.fromKey(record.category) == filter.historyCategory
-            val recordCycle = if (record.isFlexible) {
-                DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
-            } else {
-                DateUtils.cycleKeyForDate(record.dueDateMillis, monthStartDay)
-            }
+            // Cash-basis: attribute actual outgoing cash to the cycle of paidDateMillis
+            val recordCycle = DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
             val periodOk = when (filter.historyPeriod) {
                 HistoryPeriodFilter.ALL -> true
                 HistoryPeriodFilter.THIS_MONTH -> recordCycle == currentCycle
@@ -818,9 +815,9 @@ class MainViewModel(
         currentCycle: YearMonthKey,
         monthStartDay: Int
     ): AnalyticsSnapshot {
+        // Cash-basis: attribute actual outgoing cash to the cycle of paidDateMillis so Analytics matches Payments
         fun cycleOf(record: PaymentRecordEntity): YearMonthKey =
-            if (record.isFlexible) DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
-            else DateUtils.cycleKeyForDate(record.dueDateMillis, monthStartDay)
+            DateUtils.cycleKeyForDate(record.paidDateMillis, monthStartDay)
 
         val scopedPayments = when (period) {
             AnalyticsPeriod.MONTHS_3 -> allPayments.filter {
