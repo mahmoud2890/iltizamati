@@ -65,6 +65,14 @@ sealed class UndoDeleteSnapshot {
                 "تم حذف سجل دفع \"${record.obligationTitle}\""
             }
     }
+
+    data class MergeTitlesSnapshot(
+        val originalTitleById: Map<Long, String>,
+        val targetTitle: String
+    ) : UndoDeleteSnapshot() {
+        override val messageAr: String
+            get() = "تم توحيد المسميات إلى \"$targetTitle\" (${originalTitleById.size} دفعة)"
+    }
 }
 
 class ObligationsRepository(
@@ -259,10 +267,38 @@ class ObligationsRepository(
     }
 
     suspend fun mergePaymentTitles(sourceTitles: List<String>, targetTitle: String): Int {
+        return mergePaymentTitlesWithSnapshot(sourceTitles, targetTitle)?.originalTitleById?.size ?: 0
+    }
+
+    suspend fun mergePaymentTitlesWithSnapshot(
+        sourceTitles: List<String>,
+        targetTitle: String
+    ): UndoDeleteSnapshot.MergeTitlesSnapshot? {
         val cleanedTarget = targetTitle.trim()
-        val cleanedSources = sourceTitles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        if (cleanedTarget.isEmpty() || cleanedSources.isEmpty()) return 0
-        return paymentDao.renameTitles(cleanedSources, cleanedTarget)
+        val cleanedSources = sourceTitles
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != cleanedTarget }
+            .distinct()
+        if (cleanedTarget.isEmpty() || cleanedSources.isEmpty()) return null
+
+        val originalTitleById = db.withTransaction {
+            val affected = paymentDao.getByTitles(cleanedSources)
+            if (affected.isEmpty()) {
+                emptyMap()
+            } else {
+                val map = affected.associate { it.id to it.obligationTitle }
+                paymentDao.renameTitles(cleanedSources, cleanedTarget)
+                map
+            }
+        }
+        return if (originalTitleById.isEmpty()) {
+            null
+        } else {
+            UndoDeleteSnapshot.MergeTitlesSnapshot(
+                originalTitleById = originalTitleById,
+                targetTitle = cleanedTarget
+            )
+        }
     }
 
     suspend fun restoreDeletedSnapshot(snapshot: UndoDeleteSnapshot) {
@@ -291,9 +327,17 @@ class ObligationsRepository(
                 is UndoDeleteSnapshot.PaymentSnapshot -> {
                     paymentDao.insert(snapshot.record)
                 }
+
+                is UndoDeleteSnapshot.MergeTitlesSnapshot -> {
+                    snapshot.originalTitleById.forEach { (id, originalTitle) ->
+                        paymentDao.updateTitleById(id, originalTitle)
+                    }
+                }
             }
         }
-        syncAlarms()
+        if (snapshot !is UndoDeleteSnapshot.MergeTitlesSnapshot) {
+            syncAlarms()
+        }
     }
 
     suspend fun exportBackupCsv(): String {

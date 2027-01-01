@@ -247,11 +247,18 @@ fun AnalyticsScreen(
                             subtitle = "${analytics.paymentCount} عملية دفع",
                             modifier = Modifier.weight(1f)
                         )
+                        val avgSubtitle = when (analytics.activeMonthsCount) {
+                            0 -> "لا توجد شهور مسجلة"
+                            1 -> "متوسط شهر مسجل"
+                            2 -> "متوسط شهرين مسجلين"
+                            in 3..10 -> "متوسط ${analytics.activeMonthsCount} شهور مسجلة"
+                            else -> "متوسط ${analytics.activeMonthsCount} شهراً مسجلاً"
+                        }
                         InfoStatTile(
                             title = "المتوسط الشهري",
                             value = DateUtils.formatCurrency(analytics.monthlyAverage, currency),
                             accent = GoldAccent,
-                            subtitle = "خلال ${analytics.customRangeLabel ?: analytics.period.titleAr}",
+                            subtitle = avgSubtitle,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -297,11 +304,27 @@ fun AnalyticsScreen(
                         isFlat -> MaterialTheme.colorScheme.onSurfaceVariant
                         else -> GoldAccent
                     }
+                    val ratio = if (analytics.previousCycleTotalPaid > 0.0) {
+                        kotlin.math.round(analytics.currentCycleTotalPaid / analytics.previousCycleTotalPaid).toInt()
+                    } else 0
                     val labelText = when {
                         isSaving -> "إنفاقك هذا الشهر أقل بـ ${-delta}% عن الشهر السابق"
                         isFlat -> "إنفاقك هذا الشهر مطابق للشهر السابق"
+                        delta > 300 && ratio >= 2 -> {
+                            val ratioPhrase = when {
+                                ratio == 2 -> "نحو ضعفين"
+                                ratio in 3..10 -> "نحو $ratio أضعاف"
+                                else -> "نحو $ratio ضعفاً"
+                            }
+                            "إنفاقك هذا الشهر أعلى بـ $ratioPhrase عن الشهر السابق"
+                        }
                         else -> "إنفاقك هذا الشهر أعلى بـ $delta% عن الشهر السابق"
                     }
+                    val curLabel = analytics.currentCycleLabel.ifBlank { "هذا الشهر" }
+                    val prevLabel = analytics.previousCycleLabel.ifBlank { "الشهر السابق" }
+                    val comparisonSubtitle =
+                        "$curLabel: ${DateUtils.formatCurrency(analytics.currentCycleTotalPaid, currency)} • " +
+                            "$prevLabel: ${DateUtils.formatCurrency(analytics.previousCycleTotalPaid, currency)}"
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = pillColor.copy(alpha = 0.12f),
@@ -311,7 +334,7 @@ fun AnalyticsScreen(
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = if (isSaving) Icons.Rounded.TrendingDown else Icons.Rounded.TrendingUp,
@@ -319,14 +342,23 @@ fun AnalyticsScreen(
                                 tint = pillColor,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = labelText,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = pillColor,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = labelText,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = pillColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = comparisonSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

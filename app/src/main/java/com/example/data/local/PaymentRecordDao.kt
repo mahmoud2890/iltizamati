@@ -45,6 +45,12 @@ interface PaymentRecordDao {
     )
     suspend fun deleteForObligationPeriod(obligationId: Long, year: Int, month: Int)
 
+    @Query("SELECT * FROM payment_records WHERE obligationTitle IN (:titles)")
+    suspend fun getByTitles(titles: List<String>): List<PaymentRecordEntity>
+
     @Query("UPDATE payment_records SET obligationTitle = :targetTitle WHERE obligationTitle IN (:sourceTitles)")
     suspend fun renameTitles(sourceTitles: List<String>, targetTitle: String): Int
+
+    @Query("UPDATE payment_records SET obligationTitle = :originalTitle WHERE id = :id")
+    suspend fun updateTitleById(id: Long, originalTitle: String)
 }

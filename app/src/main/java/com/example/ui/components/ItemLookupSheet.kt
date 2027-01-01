@@ -590,6 +590,7 @@ fun ItemLookupSheet(
                             showMergeDialog = false
                             isMergeMode = false
                             selectedKeysForMerge = emptySet()
+                            onDismiss()
                         }
                     },
                     enabled = targetName.trim().isNotEmpty()

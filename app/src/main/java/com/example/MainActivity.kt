@@ -689,11 +689,13 @@ private fun IltizamatiApp(
                                 onOpenGroup = { viewModel.openHistoryGroup(it) },
                                 onEditPayment = openHistoryPayment,
                                 onMergeTitles = { sourceTitles, targetTitle ->
-                                    viewModel.mergeItemTitles(sourceTitles, targetTitle) { updatedCount ->
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                "تم توحيد المسميات بنجاح ($updatedCount دفعة)"
-                                            )
+                                    viewModel.mergeItemTitlesWithSnapshot(sourceTitles, targetTitle) { snapshot ->
+                                        if (snapshot != null) {
+                                            showUndoSnackbar(snapshot)
+                                        } else {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("لا توجد دفعات لتغيير مسماها")
+                                            }
                                         }
                                     }
                                 }
@@ -712,7 +714,18 @@ private fun IltizamatiApp(
                                 val analytics = state.analytics
                                 val periodLabel = analytics.customRangeLabel ?: analytics.period.titleAr
                                 val deltaText = analytics.monthOverMonthDeltaPercent?.let { d ->
+                                    val ratio = if (analytics.previousCycleTotalPaid > 0.0) {
+                                        kotlin.math.round(analytics.currentCycleTotalPaid / analytics.previousCycleTotalPaid).toInt()
+                                    } else 0
                                     when {
+                                        d > 300 && ratio >= 2 -> {
+                                            val ratioPhrase = when {
+                                                ratio == 2 -> "نحو ضعفين"
+                                                ratio in 3..10 -> "نحو $ratio أضعاف"
+                                                else -> "نحو $ratio ضعفاً"
+                                            }
+                                            "ارتفاع بـ $ratioPhrase عن الشهر السابق"
+                                        }
                                         d > 0 -> "ارتفاع +$d% عن الشهر السابق"
                                         d < 0 -> "انخفاض ${-d}% عن الشهر السابق"
                                         else -> "مطابق للشهر السابق"

@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 enum class AnalyticsPeriod(val titleAr: String, val monthsCount: Int?) {
     MONTHS_3("3 شهور", 3),
@@ -170,6 +171,7 @@ data class AnalyticsSnapshot(
     val scheduledTotal: Double = 0.0,
     val flexibleTotal: Double = 0.0,
     val monthlyAverage: Double = 0.0,
+    val activeMonthsCount: Int = 0,
     val paymentCount: Int = 0,
     val scheduledPaymentCount: Int = 0,
     val onTimeOrEarlyCount: Int = 0,
@@ -181,6 +183,8 @@ data class AnalyticsSnapshot(
     val scopedPayments: List<PaymentRecordEntity> = emptyList(),
     val currentCycleTotalPaid: Double = 0.0,
     val previousCycleTotalPaid: Double = 0.0,
+    val currentCycleLabel: String = "",
+    val previousCycleLabel: String = "",
     val monthOverMonthDeltaPercent: Int? = null,
     val monthlySeries: List<MonthlyBarPoint> = emptyList(),
     val categorySlices: List<CategorySlice> = emptyList(),
@@ -533,6 +537,17 @@ class MainViewModel(
         }
     }
 
+    fun mergeItemTitlesWithSnapshot(
+        sourceTitles: List<String>,
+        targetTitle: String,
+        onMerged: (UndoDeleteSnapshot.MergeTitlesSnapshot?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val snapshot = repository.mergePaymentTitlesWithSnapshot(sourceTitles, targetTitle)
+            onMerged(snapshot)
+        }
+    }
+
     private fun buildState(
         groups: List<ObligationGroupEntity>,
         obligations: List<ObligationEntity>,
@@ -853,7 +868,7 @@ class MainViewModel(
         val diffs = scheduledPayments.map { DateUtils.daysDiff(it.dueDateMillis, it.paidDateMillis) }
         val onTimeOrEarly = diffs.count { it <= 0 }
         val late = diffs.count { it > 0 }
-        val onTimeRate = if (diffs.isEmpty()) 0 else ((onTimeOrEarly * 100.0) / diffs.size).toInt()
+        val onTimeRate = if (diffs.isEmpty()) 0 else ((onTimeOrEarly * 100.0) / diffs.size).roundToInt()
         val avgDelay = if (diffs.isEmpty()) 0.0 else diffs.average()
 
         val monthKeys: List<YearMonthKey> = when (period) {
@@ -979,7 +994,7 @@ class MainViewModel(
             .filter { cycleOf(it) == prevCycle }
             .sumOf { it.amountPaid }
         val deltaPct = if (previousCycleTotalPaid > 0.0 && currentCycleTotalPaid > 0.0) {
-            (((currentCycleTotalPaid - previousCycleTotalPaid) / previousCycleTotalPaid) * 100.0).toInt()
+            (((currentCycleTotalPaid - previousCycleTotalPaid) / previousCycleTotalPaid) * 100.0).roundToInt()
         } else null
 
         return AnalyticsSnapshot(
@@ -989,6 +1004,7 @@ class MainViewModel(
             scheduledTotal = scheduledTotal,
             flexibleTotal = flexibleTotal,
             monthlyAverage = monthlyAverage,
+            activeMonthsCount = distinctMonths.size,
             paymentCount = scopedPayments.size,
             scheduledPaymentCount = scheduledPayments.size,
             onTimeOrEarlyCount = onTimeOrEarly,
@@ -1000,6 +1016,8 @@ class MainViewModel(
             scopedPayments = scopedPayments,
             currentCycleTotalPaid = currentCycleTotalPaid,
             previousCycleTotalPaid = previousCycleTotalPaid,
+            currentCycleLabel = currentCycle.labelArabic(),
+            previousCycleLabel = prevCycle.labelArabic(),
             monthOverMonthDeltaPercent = deltaPct,
             monthlySeries = monthlySeries,
             categorySlices = categorySlices,
