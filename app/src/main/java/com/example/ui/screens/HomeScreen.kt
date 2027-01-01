@@ -31,6 +31,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -42,6 +44,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -61,9 +67,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.DueStatus
 import com.example.data.model.GroupIconOption
-import com.example.ui.components.ObligationItemCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.UrgentHighlightsSheet
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.StatusOverdue
 import com.example.ui.theme.StatusUpcoming
@@ -102,6 +109,7 @@ fun HomeScreen(
         label = "home_progress"
     )
     val isCurrentMonth = state.isCurrentCycle
+    var showUrgentSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -545,90 +553,148 @@ fun HomeScreen(
             }
         }
 
-        // Urgent / Up Next items preview (scheduled due obligations ONLY)
-        if (state.urgentHighlights.isNotEmpty()) {
+        // Compact interactive summary keys (matching Settings / Alerts consolidation style)
+        if (state.urgentHighlights.isNotEmpty() || state.flexibleCountMonth > 0) {
             item {
                 Spacer(Modifier.height(4.dp))
                 SectionHeader(
-                    title = "أقرب المستحقات بموعد سداد",
-                    subtitle = "فواتير وأقساط وجمعيات يُنصح بسدادها في موعدها"
-                )
-            }
-            items(state.urgentHighlights, key = { "urgent_${it.entity.id}" }) { item ->
-                ObligationItemCard(
-                    item = item,
-                    currency = currency,
-                    showGroupName = true,
-                    onPayClick = { onPayObligation(item) },
-                    onEditClick = { onEditObligation(item) }
+                    title = "ملخص سريع للشهر",
+                    subtitle = "اضغط على أي مفتاح لعرض التفاصيل والتعديل أو السداد"
                 )
             }
         }
 
-        // Recent flexible recurring expenses logged this month
-        if (state.recentFlexibleMonth.isNotEmpty()) {
+        if (state.urgentHighlights.isNotEmpty()) {
             item {
-                Spacer(Modifier.height(4.dp))
-                SectionHeader(
-                    title = "مصاريف متكررة هذا الشهر",
-                    subtitle = "مشتريات يومية مضافة لإجمالي الشهر (${DateUtils.formatCurrency(state.totalFlexibleMonth, currency)})"
+                val urgentTotal = remember(state.urgentHighlights) {
+                    state.urgentHighlights.sumOf { it.entity.amount }
+                }
+                val hasOverdue = state.urgentHighlights.any { it.status == DueStatus.OVERDUE }
+                val hasDueSoon = state.urgentHighlights.any { it.status == DueStatus.DUE_SOON }
+                val urgentAccent = when {
+                    hasOverdue -> StatusOverdue
+                    hasDueSoon -> StatusUpcoming
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val nextTitle = state.urgentHighlights.first().entity.title
+                HomeSummaryKeyCard(
+                    icon = Icons.Rounded.Schedule,
+                    accent = urgentAccent,
+                    title = "أقرب المستحقات بموعد سداد",
+                    subtitle = "الإجمالي: ${DateUtils.formatCurrency(urgentTotal, currency)} • التالي: $nextTitle",
+                    badgeText = "${state.urgentHighlights.size}",
+                    onClick = { showUrgentSheet = true },
+                    testTag = "home_urgent_highlights_key"
                 )
             }
-            items(state.recentFlexibleMonth, key = { "flex_${it.id}" }) { exp ->
-                val group = state.groups.firstOrNull { it.id == exp.groupId }
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { onEditFlexibleExpense(exp) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        val accent = group?.let { Color(it.colorValue) } ?: MaterialTheme.colorScheme.tertiary
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(accent.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = GroupIconOption.fromKey(group?.iconKey),
-                                contentDescription = exp.obligationTitle,
-                                tint = accent,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = exp.obligationTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${group?.name ?: "مصروف"} • ${DateUtils.formatArabicDateShort(exp.paidDateMillis)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = DateUtils.formatCurrency(exp.amountPaid, currency),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = accent
-                        )
-                    }
-                }
+        }
+
+        if (state.flexibleCountMonth > 0) {
+            item {
+                HomeSummaryKeyCard(
+                    icon = Icons.Rounded.ReceiptLong,
+                    accent = MaterialTheme.colorScheme.tertiary,
+                    title = "مصاريف متكررة هذا الشهر",
+                    subtitle = "الإجمالي: ${DateUtils.formatCurrency(state.totalFlexibleMonth, currency)} • اضغط لعرض التفاصيل",
+                    badgeText = "${state.flexibleCountMonth}",
+                    onClick = { onHeroPillClick(HeroBreakdownType.FLEXIBLE) },
+                    testTag = "home_flexible_month_key"
+                )
             }
+        }
+    }
+
+    if (showUrgentSheet) {
+        UrgentHighlightsSheet(
+            items = state.urgentHighlights,
+            currencySymbol = currency,
+            onPayObligation = onPayObligation,
+            onEditObligation = onEditObligation,
+            onDismiss = { showUrgentSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun HomeSummaryKeyCard(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = accent.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    maxLines = 1
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "فتح $title",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
